@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Up8 FieldForge · Specimen Intake</title>
-  <meta name="description" content="Field specimen intake, diagnostic tests, dual photos, a local rules-based identification assistant, valuation, disposition, printable labels, and Sheets export for Unique Perspective 8.">
+  <meta name="description" content="Field specimen intake, diagnostic tests, front + back photos, a local rules-based identification assistant, valuation, disposition, printable labels, and Sheets export for Unique Perspective 8.">
   <meta name="theme-color" content="#CFB53B">
   <meta name="robots" content="noindex,nofollow">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -74,8 +74,30 @@
     input, select, textarea {
       width: 100%; padding: 10px 12px; background: var(--surface-2);
       border: 1px solid var(--line); border-radius: 8px; color: var(--text);
-      font-size: 15px;
+      font-size: 16px; /* 16px stops iPhone Safari zooming in on focus */
     }
+    input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; }
+    .photo-status { font-size: 12px; color: var(--text-muted); margin-top: 6px; min-height: 1em; }
+    .photo-status.warn { color: var(--warn); }
+    .save-status { margin-top: 10px; font-size: 14px; color: var(--success); min-height: 1.2em; }
+    .save-status.warn { color: var(--warn); }
+    .export-status { margin-top: 10px; font-size: 14px; color: var(--text-muted); }
+    .export-status.ok { color: var(--success); }
+    .export-status.warn { color: var(--warn); }
+    .save-bar {
+      position: sticky; bottom: 0; z-index: 50;
+      margin: 20px -20px -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+      display: flex; gap: 12px; flex-wrap: wrap;
+      background: var(--surface); border-top: 1px solid var(--line);
+      border-radius: 0 0 12px 12px;
+    }
+    .save-bar button[type="submit"] { flex: 1 1 160px; }
+    .ledger-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .ledger-photo { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; text-align: center; }
+    .ledger-photo-label { font-size: 13px; color: var(--gold); font-weight: 600; }
+    .ledger-photo img { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 6px; margin: 6px 0; background: #000; }
+    .ledger-photo-empty { font-size: 12px; color: var(--text-muted); padding: 18px 4px; }
+    .ledger-photo button { width: 100%; padding: 8px 10px; font-size: 13px; margin-top: 6px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
     @media (max-width: 600px) { .row, .row-3 { grid-template-columns: 1fr; } }
@@ -152,7 +174,7 @@
     <div id="entry" class="panel active">
       <form id="specimenForm">
         <h2 style="margin-top:0">Station A — Field Mobile Intake</h2>
-        <p class="meta">Locality, GPS, dual photos (rough + slab), weight, size, diagnostic tests.</p>
+        <p class="meta">Locality, GPS, front + back photos, weight, size, diagnostic tests.</p>
 
         <label>Locality / Site</label>
         <select id="locality">
@@ -168,7 +190,7 @@
         </select>
 
         <label>Rock ID (optional)</label>
-        <input type="text" id="rockId" placeholder="e.g. UP8-PEN-011 · leave blank and the next number is assigned at upload" autocapitalize="characters" pattern="^UP8-[A-Z/]+-[0-9]{3,}$">
+        <input type="text" id="rockId" placeholder="e.g. UP8-PEN-011 · leave blank and the next number is assigned at upload" autocapitalize="characters" spellcheck="false">
 
         <div class="row">
           <div>
@@ -191,17 +213,19 @@
           </div>
         </div>
 
-        <label>Dual Photos (Rough + Slab)</label>
+        <label>Photos (Front + Back)</label>
         <div class="photos">
           <div class="photo-box">
-            <div>Rough / Field</div>
-            <input type="file" id="photoRough" accept="image/*" capture="environment">
-            <img id="previewRough" alt="Preview of the rough specimen photo" style="display:none">
+            <div>Front</div>
+            <input type="file" id="photoFront" accept="image/*" capture="environment" aria-label="Front photo">
+            <img id="previewFront" alt="Preview of the front photo" style="display:none">
+            <div class="photo-status" id="statusFront" aria-live="polite"></div>
           </div>
           <div class="photo-box">
-            <div>Slab / Workshop</div>
-            <input type="file" id="photoSlab" accept="image/*">
-            <img id="previewSlab" alt="Preview of the slab specimen photo" style="display:none">
+            <div>Back</div>
+            <input type="file" id="photoBack" accept="image/*" capture="environment" aria-label="Back photo">
+            <img id="previewBack" alt="Preview of the back photo" style="display:none">
+            <div class="photo-status" id="statusBack" aria-live="polite"></div>
           </div>
         </div>
 
@@ -236,9 +260,10 @@
         <label>Visual description / color / texture</label>
         <textarea id="description" rows="2" placeholder="Banded gneiss with iron staining, rough exterior..."></textarea>
 
-        <div style="margin-top:20px; display:flex; gap:12px; flex-wrap:wrap;">
+        <div class="save-bar">
           <button type="submit">Save Specimen</button>
           <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
+          <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
         </div>
         <div id="aiPreview" class="ai-result" style="display:none;"></div>
       </form>
@@ -258,8 +283,9 @@
 
     <div id="ledger" class="panel">
       <h2>Master Specimen Ledger</h2>
-      <p class="meta">Dual photos, weights, dimensions, tests, appraisals. Stored locally.</p>
+      <p class="meta">Front + back photos, weights, dimensions, tests, appraisals. Stored locally.</p>
       <div id="ledgerList"></div>
+      <input type="file" id="ledgerPhotoInput" accept="image/*" capture="environment" hidden>
       <button class="secondary" id="clearLedger" style="margin-top:12px;">Clear All (local)</button>
     </div>
 
@@ -281,7 +307,7 @@
       <div class="card">
         <h2>Export, Sheets & Printable Labels</h2>
         <p>Google Sheets webhook (paste Apps Script URL), JSON export, and printable drawer labels.</p>
-        <p class="meta">"Send photos to Drive inbox" packs every specimen not sent yet (data + rough/slab photos) into one file. Save it to <strong>01_Intake_Media › _Inbox</strong> in Google Drive; Fieldforge removes the backgrounds, files the JPGs under each Rock ID and logs the Field Intake row.</p>
+        <p class="meta">"Send photos to Drive inbox" packs every specimen not sent yet (data + front/back photos) into one file. Save it to <strong>01_Intake_Media › _Inbox</strong> in Google Drive; Fieldforge removes the backgrounds, files the JPGs under each Rock ID and logs the Field Intake row.</p>
         <label>Sheets Webhook URL</label>
         <input type="text" id="webhook" placeholder="https://script.google.com/macros/s/.../exec">
         <div style="margin:12px 0; display:flex; gap:8px; flex-wrap:wrap;">
@@ -290,6 +316,7 @@
           <button type="button" class="secondary" id="exportSheets">Send to Sheets</button>
           <button type="button" class="secondary" id="printLabel">Print Label Preview</button>
         </div>
+        <div id="exportStatus" class="export-status" aria-live="polite"></div>
         <div id="labelPreview" class="label-preview" style="display:none;"></div>
       </div>
     </div>
@@ -312,6 +339,7 @@
     let pendingVideoFile = null;
     let pendingVideoUrl = null;
     let ledgerVideoUrls = [];
+    let ledgerPhotoUrls = [];
 
     // Escape user-entered text before it goes into innerHTML.
     function esc(v) {
@@ -410,21 +438,70 @@
     const putPhoto = (key, blob) => photoTx('readwrite', st => st.put(blob, key));
     const getPhoto = (key) => photoTx('readonly', st => st.get(key));
     const clearPhotos = () => photoTx('readwrite', st => st.clear());
-    // Re-encode to a JPEG no larger than PHOTO_MAX_EDGE; falls back to the original file.
-    async function shrinkPhoto(file) {
-      try {
-        const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-        const k = Math.min(1, PHOTO_MAX_EDGE / Math.max(bmp.width, bmp.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
-        return blob || file;
-      } catch (e) {
-        console.warn('Photo resize failed, keeping original', e);
-        return file;
+    const deletePhoto = (key) => photoTx('readwrite', st => st.delete(key));
+
+    // Front/Back photos. Older records (and the Drive-bundle processor) use the
+    // "rough" (front) / "slab" (back) keys, so new photos are written under BOTH
+    // key names and reads prefer the new name, falling back to the old one.
+    const PHOTO_SIDES = [
+      { side: 'front', legacy: 'rough', label: 'Front', inputId: 'photoFront', previewId: 'previewFront', statusId: 'statusFront' },
+      { side: 'back',  legacy: 'slab',  label: 'Back',  inputId: 'photoBack',  previewId: 'previewBack',  statusId: 'statusBack' }
+    ];
+    async function getSidePhoto(id, side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      let blob = await getPhoto(`${id}:${cfg.side}`);
+      if (!blob) blob = await getPhoto(`${id}:${cfg.legacy}`);
+      return blob || null;
+    }
+    async function putSidePhoto(id, side, blob) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      await putPhoto(`${id}:${cfg.side}`, blob);
+      await putPhoto(`${id}:${cfg.legacy}`, blob);
+    }
+    async function deleteSidePhoto(id, side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      for (const k of [`${id}:${cfg.side}`, `${id}:${cfg.legacy}`]) {
+        try { await deletePhoto(k); } catch (e) { console.warn(e); }
       }
     }
+    // Decode the file as an image. Throws if the browser cannot decode it
+    // (e.g. a non-image file, or HEIC on a browser without HEIC support).
+    async function decodeImageFile(file) {
+      if (window.createImageBitmap) {
+        try {
+          const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+          return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close && bmp.close() };
+        } catch (e) { /* try <img> below */ }
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (!img.naturalWidth) throw new Error('empty image');
+        return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        throw new Error('This file could not be read as an image.');
+      }
+    }
+    // Verify + re-encode to a JPEG no larger than PHOTO_MAX_EDGE.
+    // Returns { blob, width, height } or throws if the file is not a decodable image.
+    async function preparePhoto(file) {
+      const d = await decodeImageFile(file);
+      try {
+        const k = Math.min(1, PHOTO_MAX_EDGE / Math.max(d.width, d.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(d.width * k); c.height = Math.round(d.height * k);
+        c.getContext('2d').drawImage(d.source, 0, 0, c.width, c.height);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+        if (!blob) throw new Error('Could not encode the photo.');
+        return { blob, width: c.width, height: c.height };
+      } finally {
+        d.close();
+      }
+    }
+
     function blobToDataUrl(blob) {
       return new Promise((resolve, reject) => {
         const r = new FileReader();
@@ -500,7 +577,10 @@
         videoSize: s.videoSize != null ? String(s.videoSize) : '',
         videoUrl: s.videoUrl || '',
         timestamp: s.timestamp || '',
-        ai: s.ai || null
+        ai: s.ai || null,
+        // Appended at the end so existing Sheet column positions don't shift.
+        photoFront: (s.photoFront != null ? s.photoFront : s.photoRough) ? 'yes' : 'no',
+        photoBack: (s.photoBack != null ? s.photoBack : s.photoSlab) ? 'yes' : 'no'
       }));
     }
 
@@ -532,8 +612,14 @@
           ${esc(s.weight || '?')} g · ${esc(s.size || 'size n/a')}<br>
           <span class="meta">${esc(s.description || s.testNotes || 'No notes')}</span><br>
           ${s.ai ? `<span class="disposition disp-${esc(s.ai.dispositionClass)}">${esc(s.ai.disposition)}</span> · ~${esc(s.ai.value)}` : ''}
-          ${s.photoRough ? '<br><small>Rough photo attached</small>' : ''}
-          ${s.photoSlab ? '<br><small>Slab photo attached</small>' : ''}
+          <div class="ledger-photos">
+            ${PHOTO_SIDES.map(cfg => `
+            <div class="ledger-photo" data-photo-id="${esc(s.id)}" data-side="${cfg.side}">
+              <div class="ledger-photo-label">${cfg.label}</div>
+              <div class="ledger-photo-empty">No ${cfg.label.toLowerCase()} photo</div>
+              <button type="button" class="secondary photo-edit" data-photo-id="${esc(s.id)}" data-side="${cfg.side}" ${s.id ? '' : 'disabled'}>Add ${cfg.label.toLowerCase()} photo</button>
+            </div>`).join('')}
+          </div>
           ${s.bundledAt ? `<br><small>Sent to Drive inbox ${esc(new Date(s.bundledAt).toLocaleString())}</small>` : ''}
           ${s.videoName || s.videoUrl ? `<br><small>Video: ${esc(s.videoName || 'clip')}${s.videoSize ? ' · ' + Math.round(s.videoSize / 1024) + ' KB' : ''}${s.videoMime ? ' · ' + esc(s.videoMime) : ''}</small>` : ''}
           ${safeUrl(s.videoUrl) ? `<br><a href="${esc(safeUrl(s.videoUrl))}" target="_blank" rel="noopener noreferrer">Open video link</a>` : ''}
@@ -555,6 +641,31 @@
           slot.appendChild(v);
         } catch (e) {
           console.warn('Ledger video load failed', e);
+        }
+      }
+
+      // Front/back thumbnails (new :front/:back keys, falling back to old :rough/:slab).
+      ledgerPhotoUrls.forEach(u => URL.revokeObjectURL(u));
+      ledgerPhotoUrls = [];
+      for (const s of list) {
+        if (!s.id) continue;
+        for (const cfg of PHOTO_SIDES) {
+          const slot = [...container.querySelectorAll('.ledger-photo')].find(el => el.dataset.photoId === s.id && el.dataset.side === cfg.side);
+          if (!slot) continue;
+          try {
+            const blob = await getSidePhoto(s.id, cfg.side);
+            if (!blob) continue;
+            const url = URL.createObjectURL(blob);
+            ledgerPhotoUrls.push(url);
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = `${cfg.label} photo of specimen ${s.rockId || s.id}`;
+            img.loading = 'lazy';
+            slot.querySelector('.ledger-photo-empty').replaceWith(img);
+            slot.querySelector('.photo-edit').textContent = `Replace ${cfg.label.toLowerCase()} photo`;
+          } catch (e) {
+            console.warn('Ledger photo load failed', e);
+          }
         }
       }
     }
@@ -596,22 +707,44 @@
       return { id, value, disposition, dispositionClass };
     }
 
-    // Photo previews
-    function setupPreview(inputId, imgId) {
-      document.getElementById(inputId).addEventListener('change', (e) => {
+    // Photo previews: each chosen file is decoded to confirm it is a real image.
+    // pendingPhotos[side] holds the verified, re-encoded JPEG until save.
+    const pendingPhotos = { front: null, back: null };
+    function setPhotoStatus(side, text, warn) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      const el = document.getElementById(cfg.statusId);
+      el.textContent = text || '';
+      el.classList.toggle('warn', !!warn);
+    }
+    function clearPhotoSlot(side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      pendingPhotos[side] = null;
+      document.getElementById(cfg.inputId).value = '';
+      const img = document.getElementById(cfg.previewId);
+      img.removeAttribute('src');
+      img.style.display = 'none';
+      setPhotoStatus(side, '');
+    }
+    for (const cfg of PHOTO_SIDES) {
+      document.getElementById(cfg.inputId).addEventListener('change', async (e) => {
         const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = document.getElementById(imgId);
-          img.src = reader.result;
+        const side = cfg.side;
+        if (!file) { clearPhotoSlot(side); return; }
+        setPhotoStatus(side, 'Checking photo…');
+        try {
+          const prepared = await preparePhoto(file);
+          if (e.target.files[0] !== file) return; // user picked another file meanwhile
+          pendingPhotos[side] = prepared.blob;
+          const img = document.getElementById(cfg.previewId);
+          img.src = URL.createObjectURL(prepared.blob);
           img.style.display = 'block';
-        };
-        reader.readAsDataURL(file);
+          setPhotoStatus(side, `${cfg.label} photo OK · ${prepared.width} × ${prepared.height} px`);
+        } catch (err) {
+          clearPhotoSlot(side);
+          setPhotoStatus(side, `${cfg.label} photo rejected: not a readable image. Try a JPEG.`, true);
+        }
       });
     }
-    setupPreview('photoRough', 'previewRough');
-    setupPreview('photoSlab', 'previewSlab');
 
     document.getElementById('videoField').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -663,15 +796,36 @@
 
     document.getElementById('specimenForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const saveStatus = document.getElementById('saveStatus');
+      const showSaveStatus = (text, warn) => { saveStatus.textContent = text; saveStatus.classList.toggle('warn', !!warn); };
+      showSaveStatus('');
       if (document.getElementById('videoField').files[0] && !pendingVideoFile) {
         alert('Video still validating or exceeds the 30s limit.');
+        return;
+      }
+      // A photo was chosen but has not finished decoding/verifying (or was rejected).
+      for (const cfg of PHOTO_SIDES) {
+        if (document.getElementById(cfg.inputId).files[0] && !pendingPhotos[cfg.side]) {
+          showSaveStatus(`${cfg.label} photo is still being checked or is not a readable image.`, true);
+          return;
+        }
+      }
+      const rockIdEl = document.getElementById('rockId');
+      const rockId = (rockIdEl.value || '').trim().toUpperCase();
+      if (rockId && !ROCK_ID_RE.test(rockId)) {
+        showSaveStatus('Rock ID should look like UP8-PEN-011 (UP8, locality code, number). Leave it blank to assign one later.', true);
+        rockIdEl.focus();
+        return;
+      }
+      const missing = PHOTO_SIDES.filter(cfg => !pendingPhotos[cfg.side]).map(cfg => cfg.label.toLowerCase());
+      if (missing.length && !confirm(`No ${missing.join(' or ')} photo yet. Every specimen should have a front and a back photo.\n\nSave anyway?`)) {
         return;
       }
       const id = newSpecimenId();
       const data = {
         id,
         locality: document.getElementById('locality').value,
-        rockId: (document.getElementById('rockId').value || '').trim().toUpperCase(),
+        rockId,
         gps: document.getElementById('gps').value,
         weight: document.getElementById('weight').value,
         size: document.getElementById('size').value,
@@ -690,10 +844,13 @@
         soundness: document.getElementById('soundness').checked,
         cabNotes: document.getElementById('cabNotes') ? document.getElementById('cabNotes').value : '',
         metrology: document.getElementById('metrology') ? document.getElementById('metrology').value : '',
-        // Store attachment flags only: full-size photo data URLs overflow
-        // localStorage (about 5 MB) and are not shown or exported anyway.
-        photoRough: !!document.getElementById('previewRough').getAttribute('src'),
-        photoSlab: !!document.getElementById('previewSlab').getAttribute('src'),
+        // Attachment flags only; the photo bytes live in IndexedDB.
+        // photoRough/photoSlab are kept (same meaning: front/back) for exports
+        // and the Drive-bundle processor.
+        photoFront: !!pendingPhotos.front,
+        photoBack: !!pendingPhotos.back,
+        photoRough: !!pendingPhotos.front,
+        photoSlab: !!pendingPhotos.back,
         videoName: pendingVideoFile ? pendingVideoFile.name : null,
         videoMime: pendingVideoFile ? (pendingVideoFile.type || 'video/*') : null,
         videoSize: pendingVideoFile ? pendingVideoFile.size : null,
@@ -703,36 +860,48 @@
       };
       data.ai = analyzeSpecimen(data);
       try {
-        for (const [kind, inputId] of [['rough', 'photoRough'], ['slab', 'photoSlab']]) {
-          const f = document.getElementById(inputId).files[0];
-          if (f) await putPhoto(`${id}:${kind}`, await shrinkPhoto(f));
+        for (const cfg of PHOTO_SIDES) {
+          if (pendingPhotos[cfg.side]) await putSidePhoto(id, cfg.side, pendingPhotos[cfg.side]);
         }
       } catch (err) {
-        alert('Could not store photos on this device: ' + (err && err.message ? err.message : err));
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
+        showSaveStatus('Could not store photos on this device: ' + (err && err.message ? err.message : err), true);
         return;
       }
       try {
         if (pendingVideoFile) await putVideoBlob(id, pendingVideoFile);
       } catch (err) {
-        alert('Could not store video in IndexedDB: ' + (err && err.message ? err.message : err));
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
+        showSaveStatus('Could not store video on this device: ' + (err && err.message ? err.message : err), true);
         return;
       }
       const list = loadSpecimens();
       list.unshift(data);
       if (!saveSpecimens(list)) {
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
         if (pendingVideoFile) { try { await deleteVideoBlob(id); } catch (err) { console.warn(err); } }
         return;
       }
-      alert('Specimen saved to local ledger.');
+      const savedLocality = data.locality;
       document.getElementById('specimenForm').reset();
-      for (const imgId of ['previewRough', 'previewSlab']) {
-        const img = document.getElementById(imgId);
-        img.removeAttribute('src');
-        img.style.display = 'none';
+      for (const cfg of PHOTO_SIDES) clearPhotoSlot(cfg.side);
+      // Station B lives outside the form, so reset() does not clear it; clear it
+      // here so workshop notes do not leak into the next specimen.
+      for (const wid of ['cabNotes', 'metrology']) {
+        const el = document.getElementById(wid);
+        if (el) el.value = '';
       }
       clearPendingVideo();
+      // Keep the locality you were working at for the next specimen.
+      document.getElementById('locality').value = savedLocality;
+      rememberLocality(savedLocality);
+      const photoCount = PHOTO_SIDES.filter(cfg => pendingPhotosWasSaved(data, cfg.side)).length;
+      showSaveStatus(`Saved ${data.rockId || data.locality} to the ledger with ${photoCount} of 2 photos.` + (photoCount < 2 ? ' Add the missing photo from the Ledger.' : ''));
       renderLedger();
     });
+    function pendingPhotosWasSaved(data, side) {
+      return side === 'front' ? !!data.photoFront : !!data.photoBack;
+    }
 
     document.getElementById('analyzeBtn').addEventListener('click', () => {
       const data = {
@@ -772,12 +941,15 @@
       const payload = exportPayload(pending);
       for (const p of payload) {
         p.photos = {};
-        for (const kind of ['rough', 'slab']) {
+        // Keep the existing bundle keys (rough = front, slab = back) so the
+        // box-side Drive processor keeps working; photoSides labels them.
+        for (const cfg of PHOTO_SIDES) {
           try {
-            const blob = await getPhoto(`${p.id}:${kind}`);
-            if (blob) p.photos[kind] = await blobToDataUrl(blob);
+            const blob = await getSidePhoto(p.id, cfg.side);
+            if (blob) p.photos[cfg.legacy] = await blobToDataUrl(blob);
           } catch (e) { console.warn('Photo read failed', e); }
         }
+        p.photoSides = { rough: 'front', slab: 'back' };
       }
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       const name = `up8-intake-${stamp}.json`;
@@ -819,7 +991,8 @@
         mode: 'no-cors',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(exportPayload(list))
-      }).then(() => alert('Sent (no-cors; check your Sheet for results)')).catch(() => alert('Send failed — check URL and Apps Script permissions'));
+      }).then(() => setExportStatus(`Request sent to the Sheets webhook at ${new Date().toLocaleTimeString()}. The browser can't confirm it arrived (no-cors), so check the Sheet. Sending again may add duplicate rows.`, 'warn'))
+        .catch(() => setExportStatus('Send failed: check the webhook URL, your connection and the Apps Script permissions.', 'warn'));
     });
 
     document.getElementById('printLabel').addEventListener('click', () => {
@@ -857,6 +1030,82 @@
         try { await clearPhotos(); } catch (e) { console.warn(e); }
         renderLedger();
       }
+    });
+
+
+    // ---- Remembered preferences (last locality, Sheets webhook URL) ----
+    const LAST_LOCALITY_KEY = 'up8_fieldforge_last_locality';
+    const WEBHOOK_KEY = 'up8_fieldforge_webhook_url';
+    const ROCK_ID_RE = /^UP8-(?:[A-Z]+\/[A-Z]+|[A-Z]+)-[0-9]{3,}$/;
+    function rememberLocality(v) {
+      try { localStorage.setItem(LAST_LOCALITY_KEY, v); } catch (e) { /* ignore */ }
+    }
+    (function restorePreferences() {
+      try {
+        const loc = localStorage.getItem(LAST_LOCALITY_KEY);
+        const sel = document.getElementById('locality');
+        if (loc && [...sel.options].some(o => o.value === loc)) sel.value = loc;
+        const hook = localStorage.getItem(WEBHOOK_KEY);
+        if (hook) document.getElementById('webhook').value = hook;
+      } catch (e) { /* ignore */ }
+    })();
+    document.getElementById('locality').addEventListener('change', (e) => rememberLocality(e.target.value));
+    document.getElementById('webhook').addEventListener('change', (e) => {
+      try { localStorage.setItem(WEBHOOK_KEY, e.target.value.trim()); } catch (err) { /* ignore */ }
+    });
+    function setExportStatus(text, kind) {
+      const el = document.getElementById('exportStatus');
+      el.textContent = text || '';
+      el.classList.toggle('ok', kind === 'ok');
+      el.classList.toggle('warn', kind === 'warn');
+    }
+
+    // Ask the browser not to evict this site's stored specimens/photos.
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then(granted => {
+        console.log('FieldForge persistent storage:', granted ? 'granted' : 'not granted');
+      }).catch(() => {});
+    }
+
+    // ---- Ledger: add / replace a front or back photo on a saved specimen ----
+    let ledgerPhotoTarget = null;
+    document.getElementById('ledgerList').addEventListener('click', (e) => {
+      const btn = e.target.closest('.photo-edit');
+      if (!btn || btn.disabled) return;
+      ledgerPhotoTarget = { id: btn.dataset.photoId, side: btn.dataset.side };
+      const input = document.getElementById('ledgerPhotoInput');
+      input.value = '';
+      input.click();
+    });
+    document.getElementById('ledgerPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      const target = ledgerPhotoTarget;
+      ledgerPhotoTarget = null;
+      if (!file || !target) return;
+      const cfg = PHOTO_SIDES.find(p => p.side === target.side);
+      let prepared;
+      try {
+        prepared = await preparePhoto(file);
+      } catch (err) {
+        alert(`${cfg.label} photo rejected: that file is not a readable image. Try a JPEG.`);
+        return;
+      }
+      try {
+        await putSidePhoto(target.id, cfg.side, prepared.blob);
+      } catch (err) {
+        alert('Could not store the photo on this device: ' + (err && err.message ? err.message : err));
+        return;
+      }
+      const list = loadSpecimens();
+      const rec = list.find(s => s.id === target.id);
+      if (rec) {
+        if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; }
+        else { rec.photoBack = true; rec.photoSlab = true; }
+        // Photos changed, so include this specimen in the next Drive bundle again.
+        rec.bundledAt = null;
+        saveSpecimens(list);
+      }
+      renderLedger();
     });
 
     renderLedger();

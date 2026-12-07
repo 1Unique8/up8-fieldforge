@@ -5,10 +5,10 @@
 Single-file progressive web app for field specimen intake, dual-station photography, diagnostic tests, specimen ledger with lineage, AI copilot, printable labels, and Google Sheets export.
 
 ## Features
-- **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, dual photo upload (rough + slab), optional field video (≤30s; stored in IndexedDB, not localStorage), weight, size, visual description
+- **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, front + back photo upload (each file is checked to be a readable image; saving without one asks for confirmation), optional field video (≤30s; stored in IndexedDB, not localStorage), weight, size, visual description
 - **Station B — Workshop**: cabochon stencil / metrology notes, kerf guidance, dimensional tracking after slabbing
 - Diagnostic protocol: Mohs (with value), SG (with value), streak (with color), acid, UV, magnet, candling, soundness + notes
-- Master specimen ledger with dual photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration
+- Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration
 - AI assistant / copilot (rules-based, extensible to external model): suggests possible ID, rough value range, disposition (throw it back / educational / jewelry-lapidary / crush-process), plus SG formula and kerf reminders
 - Export: JSON download, Google Sheets webhook (Apps Script), printable specimen drawer labels
 - Branding and direct links to uniqueperspective8.com and the education hub
@@ -22,7 +22,9 @@ All data stays local in the browser unless you export. Ideal for offline field w
 For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL in the Export tab. Exports send string metadata only (photo yes/no flags; `videoName`, `videoMime`, `videoSize`, `videoUrl`) — video bytes stay in the browser IndexedDB keyed by specimen `id`.
 
 ### Photos and the Drive intake inbox
-- Rough and slab photos are re-encoded on the device to JPEG (max 2400 px) and kept in IndexedDB (`up8_fieldforge_photos`, keys `<id>:rough` / `<id>:slab`).
+- **Front and back photos** (these replace the old "rough" and "slab" slots) are re-encoded on the device to JPEG (max 2400 px) and kept in IndexedDB (`up8_fieldforge_photos`). New photos are written under both `<id>:front` / `<id>:back` and the legacy `<id>:rough` (front) / `<id>:slab` (back) keys, so older records and the Drive-bundle processor keep working. The ledger shows both thumbnails, and each ledger entry has an **Add / Replace front/back photo** button.
+- Drive bundles keep `schema: up8-fieldforge-bundle/1` and the `photos.rough` (front) / `photos.slab` (back) keys, plus a `photoSides: { rough: "front", slab: "back" }` label. Exports also add `photoFront` / `photoBack` yes/no flags next to `photoRough` / `photoSlab`.
+- Remembered on the device: last locality and the Sheets webhook URL. **Send to Sheets** reports "request sent, can't confirm" because a `no-cors` request hides the response.
 - Optional **Rock ID** field (`UP8-<LOC>-NNN`); leave blank and the next free number for the locality is assigned when the bundle is processed.
 - **Send photos to Drive inbox** (Export tab) packs every specimen not yet sent into one `up8-intake-<time>.json` (`schema: up8-fieldforge-bundle/1`, photos as data URLs) and opens the share sheet (or downloads). Save it to Google Drive › `01_Intake_Media/_Inbox`.
 - A box-side job then removes backgrounds locally (no cloud AI), saves JPGs on brand black `#0B0D10`, files them under `UP8 Specimen Photos + Vids/<Rock_ID>/`, and logs a row in the **Field Intake** tab of the COMPLETE sheet. The app itself makes no network calls for this.
