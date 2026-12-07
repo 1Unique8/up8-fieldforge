@@ -53,7 +53,7 @@
     h1 { margin: 0; font-size: 18px; font-weight: 600; }
     .nav-links { display: flex; gap: 16px; font-size: 14px; }
     .nav-links a { color: var(--gold); text-decoration: none; }
-    main { max-width: 960px; margin: 0 auto; padding: 20px; }
+    main { max-width: 960px; margin: 0 auto; padding: 20px; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; width: 100%; overscroll-behavior: contain; }
     .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
     .tab {
       padding: 10px 16px; background: none; border: none;
@@ -84,14 +84,31 @@
     .export-status { margin-top: 10px; font-size: 14px; color: var(--text-muted); }
     .export-status.ok { color: var(--success); }
     .export-status.warn { color: var(--warn); }
+    /* App shell: the page itself doesn't scroll; <main> is the only scroll area,
+       and the Save bar sits below it in normal flow. So the bar is always
+       visible on Station A but can never cover form content, at any scroll
+       position. --app-h follows the visual viewport so the bar stays above the
+       on-screen keyboard. */
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; height: var(--app-h, 100dvh); }
+    header { flex: 0 0 auto; position: relative; }
+    footer { flex: 0 0 auto; }
     .save-bar {
-      position: sticky; bottom: 0; z-index: 50;
-      margin: 20px -20px -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
-      display: flex; gap: 12px; flex-wrap: wrap;
+      flex: 0 0 auto; position: relative; z-index: 50;
+      width: 100%; max-width: 960px; margin: 0 auto;
+      padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
+      display: none; gap: 10px; flex-wrap: wrap; align-items: center;
       background: var(--surface); border-top: 1px solid var(--line);
-      border-radius: 0 0 12px 12px;
     }
-    .save-bar button[type="submit"] { flex: 1 1 160px; }
+    body.station-a .save-bar { display: flex; }
+    .save-bar button[type="submit"] { flex: 1 1 auto; }
+    .save-bar button { white-space: nowrap; padding: 12px 16px; }
+    .save-bar .save-status:empty { display: none; }
+    @media print {
+      html, body { height: auto; overflow: visible; display: block; }
+      main { overflow: visible; }
+      .save-bar { display: none !important; }
+    }
     .ledger-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     .ledger-photo { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; text-align: center; }
     .ledger-photo-label { font-size: 13px; color: var(--gold); font-weight: 600; }
@@ -155,7 +172,7 @@
     footer a { color: var(--gold); }
   </style>
 </head>
-<body>
+<body class="station-a">
   <header>
     <a class="brand" href="https://uniqueperspective8.com" target="_blank">
       <span class="logo">8</span>
@@ -270,11 +287,6 @@
         <label>Visual description / color / texture</label>
         <textarea id="description" rows="2" placeholder="Banded gneiss with iron staining, rough exterior..."></textarea>
 
-        <div class="save-bar">
-          <button type="submit">Save Specimen</button>
-          <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
-          <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
-        </div>
         <div id="aiPreview" class="ai-result" style="display:none;"></div>
       </form>
     </div>
@@ -330,13 +342,18 @@
         <div id="labelPreview" class="label-preview" style="display:none;"></div>
       </div>
     </div>
+    <footer>
+      Part of the <a href="https://uniqueperspective8.com" target="_blank">Unique Perspective 8</a> ecosystem ·
+      <a href="https://github.com/1Unique8/up8-fieldforge" target="_blank">GitHub</a> ·
+      Raw Origins. Refined Craft.
+    </footer>
   </main>
 
-  <footer>
-    Part of the <a href="https://uniqueperspective8.com" target="_blank">Unique Perspective 8</a> ecosystem ·
-    <a href="https://github.com/1Unique8/up8-fieldforge" target="_blank">GitHub</a> ·
-    Raw Origins. Refined Craft.
-  </footer>
+  <div class="save-bar" id="saveBar">
+    <button type="submit" form="specimenForm">Save Specimen</button>
+    <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
+    <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
+  </div>
 
   <script>
     const STORAGE_KEY = 'up8_fieldforge_specimens_v3';
@@ -804,6 +821,52 @@
       } else alert('Geolocation not supported');
     });
 
+
+    // App shell height follows the visual viewport, so when the on-screen
+    // keyboard opens the scroll area shrinks and the Save bar stays above it.
+    (function trackViewportHeight() {
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      const update = () => {
+        const h = vv ? vv.height : window.innerHeight;
+        root.style.setProperty('--app-h', Math.round(h) + 'px');
+      };
+      update();
+      if (vv) { vv.addEventListener('resize', update); vv.addEventListener('scroll', update); }
+      window.addEventListener('resize', update);
+      window.addEventListener('orientationchange', update);
+    })();
+
+    // When a Station A field gets focus (tap or Tab), make sure it and its label
+    // are fully visible inside the scroll area, below the header and above the
+    // Save bar. The browser's own focus scrolling can leave them at an edge.
+    (function keepFocusedFieldVisible() {
+      const form = document.getElementById('specimenForm');
+      const scroller = document.querySelector('main');
+      if (!form || !scroller) return;
+      const fieldLabel = (el) => {
+        const cell = el.closest('.row > div, .row-3 > div');
+        if (cell) return cell.querySelector('label');
+        let prev = el.previousElementSibling;
+        while (prev && prev.tagName !== 'LABEL' && !prev.matches('input,select,textarea,.row,.row-3,.photos,.tests,.photo-box')) prev = prev.previousElementSibling;
+        return prev && prev.tagName === 'LABEL' ? prev : null;
+      };
+      const ensureVisible = (el) => {
+        if (!el || el === document.body || !form.contains(el)) return;
+        const target = el.closest('.photo-box, .test-item') || el;
+        const lab = fieldLabel(target);
+        const box = scroller.getBoundingClientRect();
+        const r = target.getBoundingClientRect();
+        const top = lab ? Math.min(lab.getBoundingClientRect().top, r.top) : r.top;
+        const pad = 12;
+        if (r.bottom > box.bottom - pad) scroller.scrollTop += r.bottom - (box.bottom - pad);
+        else if (top < box.top + pad) scroller.scrollTop -= (box.top + pad) - top;
+      };
+      const later = (el) => requestAnimationFrame(() => requestAnimationFrame(() => ensureVisible(el)));
+      form.addEventListener('focusin', (e) => later(e.target));
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', () => later(document.activeElement));
+    })();
+
     document.getElementById('specimenForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const saveStatus = document.getElementById('saveStatus');
@@ -1029,6 +1092,8 @@
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
         tab.classList.add('active');
         document.getElementById(tab.dataset.tab).classList.add('active');
+        document.body.classList.toggle('station-a', tab.dataset.tab === 'entry');
+        document.querySelector('main').scrollTop = 0;
         if (tab.dataset.tab === 'ledger') renderLedger();
       });
     });
