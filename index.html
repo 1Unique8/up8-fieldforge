@@ -97,6 +97,14 @@
     .ledger-photo-label { font-size: 13px; color: var(--gold); font-weight: 600; }
     .ledger-photo img { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 6px; margin: 6px 0; background: #000; }
     .ledger-photo-empty { font-size: 12px; color: var(--text-muted); padding: 18px 4px; }
+    .locality-ref {
+      margin-top: 6px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45;
+      color: var(--text-muted); background: var(--surface-2);
+      border-left: 3px solid var(--gold-dim); border-radius: 0 6px 6px 0;
+    }
+    .locality-ref strong { color: var(--text); font-weight: 600; }
+    .locality-ref ul { margin: 2px 0 4px 16px; padding: 0; }
+    .locality-ref .ref-note { font-style: italic; }
     .ledger-photo button { width: 100%; padding: 8px 10px; font-size: 13px; margin-top: 6px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
@@ -186,8 +194,10 @@
           <option value="OKAN">OKAN · Okanagan (general)</option>
           <option value="YEL">YEL · Yellow Lake</option>
           <option value="HED">HED · Hedley</option>
+          <option value="VRN">VRN · Vernon</option>
           <option value="Other">Other / Custom GPS</option>
         </select>
+        <div id="localityRef" class="locality-ref" aria-live="polite" hidden></div>
 
         <label>Rock ID (optional)</label>
         <input type="text" id="rockId" placeholder="e.g. UP8-PEN-011 · leave blank and the next number is assigned at upload" autocapitalize="characters" spellcheck="false">
@@ -895,6 +905,7 @@
       // Keep the locality you were working at for the next specimen.
       document.getElementById('locality').value = savedLocality;
       rememberLocality(savedLocality);
+      renderLocalityRef();
       const photoCount = PHOTO_SIDES.filter(cfg => pendingPhotosWasSaved(data, cfg.side)).length;
       showSaveStatus(`Saved ${data.rockId || data.locality} to the ledger with ${photoCount} of 2 photos.` + (photoCount < 2 ? ' Add the missing photo from the Ledger.' : ''));
       renderLedger();
@@ -1049,7 +1060,45 @@
         if (hook) document.getElementById('webhook').value = hook;
       } catch (e) { /* ignore */ }
     })();
-    document.getElementById('locality').addEventListener('change', (e) => rememberLocality(e.target.value));
+    document.getElementById('locality').addEventListener('change', (e) => { rememberLocality(e.target.value); renderLocalityRef(); });
+
+    // ---- Read-only locality reference (from UP8 Drive: Minefield_Database tab and
+    // "UP8 Site Reference Coordinates"). Never written into the GPS field. ----
+    const LOCALITY_REF = {
+      OLI: {
+        minfile: ['082ESW167 Oliver gravel pit', '082ESW084 Ballarat', '082ESW141 Contact Lake'],
+        gps: ['Oliver townsite 49.1823, -119.5501', 'Standard Mine 49.19944, -119.57694', 'Olalla 49.26696, -119.82623']
+      },
+      HED: {
+        minfile: ['092HSE038 Nickel Plate'],
+        gps: ['Mascot Mine 49.3744, -120.0381']
+      },
+      PRI: {
+        minfile: ['092HSE009 Princeton Agate'],
+        gps: []
+      },
+      'SIM/TUL': {
+        minfile: ['092HSE164 Asp Creek (Tulameen)'],
+        gps: []
+      }
+    };
+    function renderLocalityRef() {
+      const box = document.getElementById('localityRef');
+      const ref = LOCALITY_REF[document.getElementById('locality').value];
+      if (!ref || (!(ref.minfile || []).length && !(ref.gps || []).length)) {
+        box.hidden = true;
+        box.innerHTML = '';
+        return;
+      }
+      const list = (items) => `<ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`;
+      let html = '';
+      if ((ref.minfile || []).length) html += `<strong>MINFILE (regional context):</strong>${list(ref.minfile)}`;
+      if ((ref.gps || []).length) html += `<strong>Reference GPS:</strong>${list(ref.gps)}`;
+      html += '<span class="ref-note">Reference only. Prefer a GPS reading taken at the find spot; these are not filled in for you.</span>';
+      box.innerHTML = html;
+      box.hidden = false;
+    }
+    renderLocalityRef();
     document.getElementById('webhook').addEventListener('change', (e) => {
       try { localStorage.setItem(WEBHOOK_KEY, e.target.value.trim()); } catch (err) { /* ignore */ }
     });
