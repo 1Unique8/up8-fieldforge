@@ -6,13 +6,13 @@ if (workbox) {
   console.log('Workbox loaded');
 
   workbox.precaching.precacheAndRoute([
-    { url: '/', revision: '5' },
-    { url: '/index.html', revision: '5' },
-    { url: '/manifest.json', revision: '5' },
-    { url: '/favicon.ico', revision: '5' },
-    { url: '/assets/icon-192.png', revision: '5' },
-    { url: '/assets/icon-512.png', revision: '5' },
-    { url: '/assets/apple-touch-icon.png', revision: '5' }
+    { url: '/', revision: '9' },
+    { url: '/index.html', revision: '9' },
+    { url: '/manifest.json', revision: '9' },
+    { url: '/favicon.ico', revision: '9' },
+    { url: '/assets/icon-192.png', revision: '9' },
+    { url: '/assets/icon-512.png', revision: '9' },
+    { url: '/assets/apple-touch-icon.png', revision: '9' }
   ]);
 
   // Navigation requests: NetworkFirst so app updates reach installed users,
