@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Up8 FieldForge · Specimen Intake</title>
-  <meta name="description" content="Field specimen intake, diagnostic tests, dual photos, a local rules-based identification assistant, valuation, disposition, printable labels, and Sheets export for Unique Perspective 8.">
+  <meta name="description" content="Field specimen intake, diagnostic tests, front + back photos, a local rules-based identification assistant, valuation, disposition, printable labels, and Sheets export for Unique Perspective 8.">
   <meta name="theme-color" content="#CFB53B">
   <meta name="robots" content="noindex,nofollow">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -53,7 +53,7 @@
     h1 { margin: 0; font-size: 18px; font-weight: 600; }
     .nav-links { display: flex; gap: 16px; font-size: 14px; }
     .nav-links a { color: var(--gold); text-decoration: none; }
-    main { max-width: 960px; margin: 0 auto; padding: 20px; }
+    main { max-width: 960px; margin: 0 auto; padding: 20px; flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; width: 100%; overscroll-behavior: contain; }
     .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
     .tab {
       padding: 10px 16px; background: none; border: none;
@@ -74,12 +74,57 @@
     input, select, textarea {
       width: 100%; padding: 10px 12px; background: var(--surface-2);
       border: 1px solid var(--line); border-radius: 8px; color: var(--text);
-      font-size: 15px;
+      font-size: 16px; /* 16px stops iPhone Safari zooming in on focus */
     }
+    input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; }
+    .photo-status { font-size: 12px; color: var(--text-muted); margin-top: 6px; min-height: 1em; }
+    .photo-status.warn { color: var(--warn); }
+    .save-status { margin-top: 10px; font-size: 14px; color: var(--success); min-height: 1.2em; }
+    .save-status.warn { color: var(--warn); }
+    .export-status { margin-top: 10px; font-size: 14px; color: var(--text-muted); }
+    .export-status.ok { color: var(--success); }
+    .export-status.warn { color: var(--warn); }
+    /* App shell: the page itself doesn't scroll; <main> is the only scroll area,
+       and the Save bar sits below it in normal flow. So the bar is always
+       visible on Station A but can never cover form content, at any scroll
+       position. --app-h follows the visual viewport so the bar stays above the
+       on-screen keyboard. */
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; height: var(--app-h, 100dvh); }
+    header { flex: 0 0 auto; position: relative; }
+    footer { flex: 0 0 auto; }
+    .save-bar {
+      flex: 0 0 auto; position: relative; z-index: 50;
+      width: 100%; max-width: 960px; margin: 0 auto;
+      padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
+      display: none; gap: 10px; flex-wrap: wrap; align-items: center;
+      background: var(--surface); border-top: 1px solid var(--line);
+    }
+    body.station-a .save-bar { display: flex; }
+    .save-bar button[type="submit"] { flex: 1 1 auto; }
+    .save-bar button { white-space: nowrap; padding: 12px 16px; }
+    .save-bar .save-status:empty { display: none; }
+    @media print {
+      html, body { height: auto; overflow: visible; display: block; }
+      main { overflow: visible; }
+      .save-bar { display: none !important; }
+    }
+    .ledger-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .ledger-photo { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; text-align: center; }
+    .ledger-photo-label { font-size: 13px; color: var(--gold); font-weight: 600; }
+    .ledger-photo img { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 6px; margin: 6px 0; background: #000; }
+    .ledger-photo-empty { font-size: 12px; color: var(--text-muted); padding: 18px 4px; }
+    .locality-ref {
+      margin-top: 6px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45;
+      color: var(--text-muted); background: var(--surface-2);
+      border-left: 3px solid var(--gold-dim); border-radius: 0 6px 6px 0;
+    }
+    .locality-ref strong { color: var(--text); font-weight: 600; }
+    .locality-ref ul { margin: 2px 0 4px 16px; padding: 0; }
+    .locality-ref .ref-note { font-style: italic; }
+    .ledger-photo button { width: 100%; padding: 8px 10px; font-size: 13px; margin-top: 6px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
-    .size-dims { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-    .size-dims input { min-width: 0; }
     @media (max-width: 600px) { .row, .row-3 { grid-template-columns: 1fr; } }
     .tests { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 12px 0; }
     .test-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
@@ -127,7 +172,7 @@
     footer a { color: var(--gold); }
   </style>
 </head>
-<body>
+<body class="station-a">
   <header>
     <a class="brand" href="https://uniqueperspective8.com" target="_blank">
       <span class="logo">8</span>
@@ -154,7 +199,7 @@
     <div id="entry" class="panel active">
       <form id="specimenForm">
         <h2 style="margin-top:0">Station A — Field Mobile Intake</h2>
-        <p class="meta">Locality, GPS, dual photos (rough + slab), weight, size, diagnostic tests.</p>
+        <p class="meta">Locality, GPS, front + back photos, weight, size, diagnostic tests.</p>
 
         <label>Locality / Site</label>
         <select id="locality">
@@ -166,11 +211,13 @@
           <option value="OKAN">OKAN · Okanagan (general)</option>
           <option value="YEL">YEL · Yellow Lake</option>
           <option value="HED">HED · Hedley</option>
+          <option value="VRN">VRN · Vernon</option>
           <option value="Other">Other / Custom GPS</option>
         </select>
+        <div id="localityRef" class="locality-ref" aria-live="polite" hidden></div>
 
         <label>Rock ID (optional)</label>
-        <input type="text" id="rockId" placeholder="e.g. UP8-PEN-011 · leave blank and the next number is assigned at upload" autocapitalize="characters" pattern="^UP8-[A-Z/]+-[0-9]{3,}$">
+        <input type="text" id="rockId" placeholder="e.g. UP8-PEN-011 · leave blank and the next number is assigned at upload" autocapitalize="characters" spellcheck="false">
 
         <div class="row">
           <div>
@@ -188,26 +235,25 @@
             <input type="number" id="weight" step="0.1" min="0" placeholder="e.g. 64.4">
           </div>
           <div>
-            <label>Size L × W × H (in)</label>
-            <div class="size-dims">
-              <input type="number" id="sizeL" step="0.01" min="0" max="120" placeholder="e.g. 2.05" inputmode="decimal" aria-label="Length in inches">
-              <input type="number" id="sizeW" step="0.01" min="0" max="120" placeholder="1.50" inputmode="decimal" aria-label="Width in inches">
-              <input type="number" id="sizeH" step="0.01" min="0" max="120" placeholder="0.83" inputmode="decimal" aria-label="Height in inches">
-            </div>
+            <label for="size">Size L × W × H (inches)</label>
+            <input type="text" id="size" placeholder="e.g. 2.05 × 1.50 × 0.83" aria-describedby="sizeUnitNote">
+            <div class="photo-status" id="sizeUnitNote">Inches. Older specimens saved in cm are shown converted to inches.</div>
           </div>
         </div>
 
-        <label>Dual Photos (Rough + Slab)</label>
+        <label>Photos (Front + Back)</label>
         <div class="photos">
           <div class="photo-box">
-            <div>Rough / Field</div>
-            <input type="file" id="photoRough" accept="image/*" capture="environment">
-            <img id="previewRough" alt="Preview of the rough specimen photo" style="display:none">
+            <div>Front</div>
+            <input type="file" id="photoFront" accept="image/*" capture="environment" aria-label="Front photo">
+            <img id="previewFront" alt="Preview of the front photo" style="display:none">
+            <div class="photo-status" id="statusFront" aria-live="polite"></div>
           </div>
           <div class="photo-box">
-            <div>Slab / Workshop</div>
-            <input type="file" id="photoSlab" accept="image/*">
-            <img id="previewSlab" alt="Preview of the slab specimen photo" style="display:none">
+            <div>Back</div>
+            <input type="file" id="photoBack" accept="image/*" capture="environment" aria-label="Back photo">
+            <img id="previewBack" alt="Preview of the back photo" style="display:none">
+            <div class="photo-status" id="statusBack" aria-live="polite"></div>
           </div>
         </div>
 
@@ -242,10 +288,6 @@
         <label>Visual description / color / texture</label>
         <textarea id="description" rows="2" placeholder="Banded gneiss with iron staining, rough exterior..."></textarea>
 
-        <div style="margin-top:20px; display:flex; gap:12px; flex-wrap:wrap;">
-          <button type="submit">Save Specimen</button>
-          <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
-        </div>
         <div id="aiPreview" class="ai-result" style="display:none;"></div>
       </form>
     </div>
@@ -264,8 +306,9 @@
 
     <div id="ledger" class="panel">
       <h2>Master Specimen Ledger</h2>
-      <p class="meta">Dual photos, weights, dimensions, tests, appraisals. Stored locally.</p>
+      <p class="meta">Front + back photos, weights, dimensions, tests, appraisals. Stored locally.</p>
       <div id="ledgerList"></div>
+      <input type="file" id="ledgerPhotoInput" accept="image/*" capture="environment" hidden>
       <button class="secondary" id="clearLedger" style="margin-top:12px;">Clear All (local)</button>
     </div>
 
@@ -287,7 +330,7 @@
       <div class="card">
         <h2>Export, Sheets & Printable Labels</h2>
         <p>Google Sheets webhook (paste Apps Script URL), JSON export, and printable drawer labels.</p>
-        <p class="meta">"Send photos to Drive inbox" packs every specimen not sent yet (data + rough/slab photos) into one file. Save it to <strong>01_Intake_Media › _Inbox</strong> in Google Drive; Fieldforge removes the backgrounds, files the JPGs under each Rock ID and logs the Field Intake row.</p>
+        <p class="meta">"Send photos to Drive inbox" packs every specimen not sent yet (data + front/back photos) into one file. Save it to <strong>01_Intake_Media › _Inbox</strong> in Google Drive; Fieldforge removes the backgrounds, files the JPGs under each Rock ID and logs the Field Intake row.</p>
         <label>Sheets Webhook URL</label>
         <input type="text" id="webhook" placeholder="https://script.google.com/macros/s/.../exec">
         <div style="margin:12px 0; display:flex; gap:8px; flex-wrap:wrap;">
@@ -296,24 +339,26 @@
           <button type="button" class="secondary" id="exportSheets">Send to Sheets</button>
           <button type="button" class="secondary" id="printLabel">Print Label Preview</button>
         </div>
+        <div id="exportStatus" class="export-status" aria-live="polite"></div>
         <div id="labelPreview" class="label-preview" style="display:none;"></div>
       </div>
     </div>
+    <footer>
+      Part of the <a href="https://uniqueperspective8.com" target="_blank">Unique Perspective 8</a> ecosystem ·
+      <a href="https://github.com/1Unique8/up8-fieldforge" target="_blank">GitHub</a> ·
+      Raw Origins. Refined Craft.
+    </footer>
   </main>
 
-  <footer>
-    Part of the <a href="https://uniqueperspective8.com" target="_blank">Unique Perspective 8</a> ecosystem ·
-    <a href="https://github.com/1Unique8/up8-fieldforge" target="_blank">GitHub</a> ·
-    Raw Origins. Refined Craft.
-  </footer>
+  <div class="save-bar" id="saveBar">
+    <button type="submit" form="specimenForm">Save Specimen</button>
+    <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
+    <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
+  </div>
 
   <script>
     const STORAGE_KEY = 'up8_fieldforge_specimens_v3';
     const LEGACY_STORAGE_KEY = 'up8_fieldforge_specimens_v2';
-    const SIZE_UNIT_FLAG = 'up8_fieldforge_size_unit_in';
-    const CM_PER_IN = 2.54;
-    const MM_PER_IN = 25.4;
-    const SIZE_MAX_IN = 120;
     const VIDEO_DB = 'up8_fieldforge_videos';
     const VIDEO_STORE = 'videos';
     const MAX_VIDEO_SECONDS = 30;
@@ -322,6 +367,7 @@
     let pendingVideoFile = null;
     let pendingVideoUrl = null;
     let ledgerVideoUrls = [];
+    let ledgerPhotoUrls = [];
 
     // Escape user-entered text before it goes into innerHTML.
     function esc(v) {
@@ -420,21 +466,70 @@
     const putPhoto = (key, blob) => photoTx('readwrite', st => st.put(blob, key));
     const getPhoto = (key) => photoTx('readonly', st => st.get(key));
     const clearPhotos = () => photoTx('readwrite', st => st.clear());
-    // Re-encode to a JPEG no larger than PHOTO_MAX_EDGE; falls back to the original file.
-    async function shrinkPhoto(file) {
-      try {
-        const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-        const k = Math.min(1, PHOTO_MAX_EDGE / Math.max(bmp.width, bmp.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
-        return blob || file;
-      } catch (e) {
-        console.warn('Photo resize failed, keeping original', e);
-        return file;
+    const deletePhoto = (key) => photoTx('readwrite', st => st.delete(key));
+
+    // Front/Back photos. Older records (and the Drive-bundle processor) use the
+    // "rough" (front) / "slab" (back) keys, so new photos are written under BOTH
+    // key names and reads prefer the new name, falling back to the old one.
+    const PHOTO_SIDES = [
+      { side: 'front', legacy: 'rough', label: 'Front', inputId: 'photoFront', previewId: 'previewFront', statusId: 'statusFront' },
+      { side: 'back',  legacy: 'slab',  label: 'Back',  inputId: 'photoBack',  previewId: 'previewBack',  statusId: 'statusBack' }
+    ];
+    async function getSidePhoto(id, side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      let blob = await getPhoto(`${id}:${cfg.side}`);
+      if (!blob) blob = await getPhoto(`${id}:${cfg.legacy}`);
+      return blob || null;
+    }
+    async function putSidePhoto(id, side, blob) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      await putPhoto(`${id}:${cfg.side}`, blob);
+      await putPhoto(`${id}:${cfg.legacy}`, blob);
+    }
+    async function deleteSidePhoto(id, side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      for (const k of [`${id}:${cfg.side}`, `${id}:${cfg.legacy}`]) {
+        try { await deletePhoto(k); } catch (e) { console.warn(e); }
       }
     }
+    // Decode the file as an image. Throws if the browser cannot decode it
+    // (e.g. a non-image file, or HEIC on a browser without HEIC support).
+    async function decodeImageFile(file) {
+      if (window.createImageBitmap) {
+        try {
+          const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+          return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close && bmp.close() };
+        } catch (e) { /* try <img> below */ }
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (!img.naturalWidth) throw new Error('empty image');
+        return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        throw new Error('This file could not be read as an image.');
+      }
+    }
+    // Verify + re-encode to a JPEG no larger than PHOTO_MAX_EDGE.
+    // Returns { blob, width, height } or throws if the file is not a decodable image.
+    async function preparePhoto(file) {
+      const d = await decodeImageFile(file);
+      try {
+        const k = Math.min(1, PHOTO_MAX_EDGE / Math.max(d.width, d.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(d.width * k); c.height = Math.round(d.height * k);
+        c.getContext('2d').drawImage(d.source, 0, 0, c.width, c.height);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+        if (!blob) throw new Error('Could not encode the photo.');
+        return { blob, width: c.width, height: c.height };
+      } finally {
+        d.close();
+      }
+    }
+
     function blobToDataUrl(blob) {
       return new Promise((resolve, reject) => {
         const r = new FileReader();
@@ -442,87 +537,6 @@
         r.onerror = () => reject(r.error);
         r.readAsDataURL(blob);
       });
-    }
-
-
-    function formatInches(n) {
-      if (!Number.isFinite(n)) return '';
-      return (Math.round(n * 100) / 100).toFixed(2);
-    }
-    function cmToIn(n) { return n / CM_PER_IN; }
-    function mmToIn(n) { return n / MM_PER_IN; }
-    function convertFromUnit(n, unit) {
-      const u = (unit || '').toLowerCase();
-      if (u === 'mm') return mmToIn(n);
-      if (u === 'cm') return cmToIn(n);
-      return n;
-    }
-    function detectLengthUnit(str) {
-      const s = String(str || '');
-      if (/\bin(?:ch(?:es)?)?\b/i.test(s) || /"|″/.test(s)) return 'in';
-      if (/\bmm\b/i.test(s)) return 'mm';
-      if (/\bcm\b/i.test(s)) return 'cm';
-      return null;
-    }
-    function parseDims(str) {
-      const s = String(str || '').trim();
-      if (!s) return { parts: [], unit: null };
-      const nums = s.match(/-?\d+(?:\.\d+)?/g);
-      return { parts: nums ? nums.map(Number).filter(Number.isFinite) : [], unit: detectLengthUnit(s) };
-    }
-    function dimsToInchString(parts) {
-      return parts.map(formatInches).filter(Boolean).join(' × ');
-    }
-    // Legacy size fields are centimetres unless a unit is written in the string.
-    function convertSizeToInches(str, assumedUnit) {
-      const parsed = parseDims(str);
-      if (!parsed.parts.length) return str ? String(str) : '';
-      const unit = parsed.unit || assumedUnit || 'cm';
-      const parts = parsed.parts.map(n => convertFromUnit(n, unit));
-      return dimsToInchString(parts);
-    }
-    function convertMetricTextToInches(text) {
-      if (!text) return text;
-      let s = String(text);
-      s = s.replace(
-        /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?\s*(mm|cm)\b/gi,
-        (_, a, b, c, unit) => {
-          const parts = [a, b, c].filter(Boolean).map(v => formatInches(convertFromUnit(parseFloat(v), unit)));
-          return parts.join(' × ') + ' in';
-        }
-      );
-      s = s.replace(/(\d+(?:\.\d+)?)\s*(mm|cm)\b/gi, (_, n, unit) => {
-        return formatInches(convertFromUnit(parseFloat(n), unit)) + ' in';
-      });
-      return s;
-    }
-    function formatSizeDisplay(size) {
-      const s = String(size || '').trim();
-      if (!s) return '';
-      if (/\bin(?:ch(?:es)?)?\b/i.test(s)) return s;
-      return s + ' in';
-    }
-    function readSizeFromForm() {
-      const parts = ['sizeL', 'sizeW', 'sizeH'].map(id => {
-        const v = document.getElementById(id).value;
-        if (v === '' || v == null) return '';
-        const n = parseFloat(v);
-        return Number.isFinite(n) ? formatInches(n) : '';
-      }).filter(Boolean);
-      return parts.join(' × ');
-    }
-    function validateSizeInputs() {
-      for (const id of ['sizeL', 'sizeW', 'sizeH']) {
-        const el = document.getElementById(id);
-        if (!el || el.value === '') continue;
-        const n = parseFloat(el.value);
-        if (!Number.isFinite(n) || n < 0 || n > SIZE_MAX_IN) {
-          alert('Each size value must be between 0 and 120 inches (0.01 in steps).');
-          el.focus();
-          return false;
-        }
-      }
-      return true;
     }
 
     function migrateV2toV3() {
@@ -545,34 +559,73 @@
       }
     }
 
-    function migrateSizesToInches(list) {
-      if (localStorage.getItem(SIZE_UNIT_FLAG) === '1') return list;
-      const migrated = list.map(s => {
-        if (s.sizeUnit === 'in') return { ...s, sizeUnit: 'in' };
-        return {
-          ...s,
-          size: convertSizeToInches(s.size || '', 'cm'),
-          cabNotes: convertMetricTextToInches(s.cabNotes || ''),
-          metrology: convertMetricTextToInches(s.metrology || ''),
-          sizeUnit: 'in'
-        };
-      });
-      try {
-        if (migrated.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-        localStorage.setItem(SIZE_UNIT_FLAG, '1');
-        return migrated;
-      } catch (e) {
-        console.warn('FieldForge size unit migration failed', e);
-        return migrated;
+    // ---- Dimensions in inches -------------------------------------------------
+    // The Size field is labelled in inches. Records saved before this change were
+    // entered under a "Size L × W × H (cm)" label and carry no sizeUnit, so they
+    // are treated as centimetres (unless the text itself names a unit). Stored
+    // records are never rewritten: conversion happens only when displaying or
+    // exporting, and the original value is shown next to the converted one.
+    const CM_PER_IN = 2.54;
+    const MM_PER_IN = 25.4;
+    function formatInches(n) {
+      if (!Number.isFinite(n)) return '';
+      return (Math.round(n * 100) / 100).toFixed(2);
+    }
+    function detectLengthUnit(str) {
+      const t = String(str || '');
+      if (/\bin(?:ch(?:es)?)?\b|["″]/i.test(t)) return 'in';
+      if (/\bmm\b|millimet/i.test(t)) return 'mm';
+      if (/\bcm\b|centimet/i.test(t)) return 'cm';
+      return null;
+    }
+    function toInches(n, unit) {
+      if (unit === 'cm') return n / CM_PER_IN;
+      if (unit === 'mm') return n / MM_PER_IN;
+      return n;
+    }
+    // Unit a stored size is in: explicit sizeUnit, else a unit written in the
+    // text, else cm for records saved before the inches change.
+    function storedSizeUnit(s) {
+      if (s && (s.sizeUnit === 'in' || s.sizeUnit === 'cm' || s.sizeUnit === 'mm')) return s.sizeUnit;
+      return detectLengthUnit(s && s.size) || 'cm';
+    }
+    // Returns { text, converted, original, originalUnit }.
+    // text: inches for display ('' if no size). converted: true when the stored
+    // value was in cm/mm. original: the stored text as typed.
+    function sizeInInches(s) {
+      const raw = String((s && s.size) || '').trim();
+      if (!raw) return { text: '', converted: false, original: '', originalUnit: '' };
+      const unit = storedSizeUnit(s);
+      const nums = raw.match(/\d+(?:\.\d+)?/g);
+      if (unit === 'in' || !nums) {
+        const hasUnit = detectLengthUnit(raw) === 'in';
+        return { text: nums && !hasUnit ? raw + ' in' : raw, converted: false, original: raw, originalUnit: unit };
       }
+      const parts = nums.map(n => formatInches(toInches(parseFloat(n), unit)));
+      return { text: parts.join(' × ') + ' in', converted: true, original: raw, originalUnit: unit };
+    }
+    function sizeDisplayText(s) {
+      const r = sizeInInches(s);
+      if (!r.text) return '';
+      const unitSuffix = detectLengthUnit(r.original) ? '' : ' ' + r.originalUnit;
+      return r.converted ? `${r.text} (saved as ${r.original}${unitSuffix})` : r.text;
+    }
+    // Workshop free text (cab notes, metrology): convert only quantities that
+    // name mm or cm, e.g. "30x22mm" -> "1.18 × 0.87 in". Text without a unit is
+    // left alone because its unit is unknown.
+    function metricTextToInches(text) {
+      if (!text) return text;
+      let t = String(text);
+      t = t.replace(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?\s*(mm|cm)\b/gi,
+        (_, a, b, c, unit) => [a, b, c].filter(Boolean).map(v => formatInches(toInches(parseFloat(v), unit.toLowerCase()))).join(' × ') + ' in');
+      t = t.replace(/(\d+(?:\.\d+)?)\s*(mm|cm)\b/gi, (_, n, unit) => formatInches(toInches(parseFloat(n), unit.toLowerCase())) + ' in');
+      return t;
     }
 
     function loadSpecimens() {
       migrateV2toV3();
-      let list;
-      try { list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-      catch { list = []; }
-      return migrateSizesToInches(list);
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+      catch { return []; }
     }
     function saveSpecimens(list) {
       try {
@@ -593,7 +646,6 @@
         gps: s.gps || '',
         weight: s.weight || '',
         size: s.size || '',
-        sizeUnit: s.sizeUnit || 'in',
         testNotes: s.testNotes || '',
         description: s.description || '',
         mohs: !!s.mohs,
@@ -616,7 +668,16 @@
         videoSize: s.videoSize != null ? String(s.videoSize) : '',
         videoUrl: s.videoUrl || '',
         timestamp: s.timestamp || '',
-        ai: s.ai || null
+        ai: s.ai || null,
+        // Appended at the end so existing Sheet column positions don't shift.
+        photoFront: (s.photoFront != null ? s.photoFront : s.photoRough) ? 'yes' : 'no',
+        photoBack: (s.photoBack != null ? s.photoBack : s.photoSlab) ? 'yes' : 'no',
+        // Inches. `size` above stays exactly as saved (older records: cm).
+        // These columns say what unit that is and give the inches value.
+        sizeUnit: storedSizeUnit(s),
+        sizeInches: sizeInInches(s).text,
+        cabNotesInches: metricTextToInches(s.cabNotes || ''),
+        metrologyInches: metricTextToInches(s.metrology || '')
       }));
     }
 
@@ -645,11 +706,17 @@
       container.innerHTML = list.map((s) => `
         <div class="ledger-item" data-id="${esc(s.id)}">
           <strong>${s.rockId ? esc(s.rockId) + ' · ' : (s.id ? esc(s.id) + ' · ' : '')}${esc(s.locality || 'Unknown')} ${s.gps ? '· ' + esc(s.gps) : ''}</strong><br>
-          ${esc(s.weight || '?')} g · ${esc(formatSizeDisplay(s.size) || 'size n/a')}<br>
+          ${esc(s.weight || '?')} g · ${esc(sizeDisplayText(s) || 'size n/a')}<br>
           <span class="meta">${esc(s.description || s.testNotes || 'No notes')}</span><br>
           ${s.ai ? `<span class="disposition disp-${esc(s.ai.dispositionClass)}">${esc(s.ai.disposition)}</span> · ~${esc(s.ai.value)}` : ''}
-          ${s.photoRough ? '<br><small>Rough photo attached</small>' : ''}
-          ${s.photoSlab ? '<br><small>Slab photo attached</small>' : ''}
+          <div class="ledger-photos">
+            ${PHOTO_SIDES.map(cfg => `
+            <div class="ledger-photo" data-photo-id="${esc(s.id)}" data-side="${cfg.side}">
+              <div class="ledger-photo-label">${cfg.label}</div>
+              <div class="ledger-photo-empty">No ${cfg.label.toLowerCase()} photo</div>
+              <button type="button" class="secondary photo-edit" data-photo-id="${esc(s.id)}" data-side="${cfg.side}" ${s.id ? '' : 'disabled'}>Add ${cfg.label.toLowerCase()} photo</button>
+            </div>`).join('')}
+          </div>
           ${s.bundledAt ? `<br><small>Sent to Drive inbox ${esc(new Date(s.bundledAt).toLocaleString())}</small>` : ''}
           ${s.videoName || s.videoUrl ? `<br><small>Video: ${esc(s.videoName || 'clip')}${s.videoSize ? ' · ' + Math.round(s.videoSize / 1024) + ' KB' : ''}${s.videoMime ? ' · ' + esc(s.videoMime) : ''}</small>` : ''}
           ${safeUrl(s.videoUrl) ? `<br><a href="${esc(safeUrl(s.videoUrl))}" target="_blank" rel="noopener noreferrer">Open video link</a>` : ''}
@@ -671,6 +738,31 @@
           slot.appendChild(v);
         } catch (e) {
           console.warn('Ledger video load failed', e);
+        }
+      }
+
+      // Front/back thumbnails (new :front/:back keys, falling back to old :rough/:slab).
+      ledgerPhotoUrls.forEach(u => URL.revokeObjectURL(u));
+      ledgerPhotoUrls = [];
+      for (const s of list) {
+        if (!s.id) continue;
+        for (const cfg of PHOTO_SIDES) {
+          const slot = [...container.querySelectorAll('.ledger-photo')].find(el => el.dataset.photoId === s.id && el.dataset.side === cfg.side);
+          if (!slot) continue;
+          try {
+            const blob = await getSidePhoto(s.id, cfg.side);
+            if (!blob) continue;
+            const url = URL.createObjectURL(blob);
+            ledgerPhotoUrls.push(url);
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = `${cfg.label} photo of specimen ${s.rockId || s.id}`;
+            img.loading = 'lazy';
+            slot.querySelector('.ledger-photo-empty').replaceWith(img);
+            slot.querySelector('.photo-edit').textContent = `Replace ${cfg.label.toLowerCase()} photo`;
+          } catch (e) {
+            console.warn('Ledger photo load failed', e);
+          }
         }
       }
     }
@@ -712,22 +804,44 @@
       return { id, value, disposition, dispositionClass };
     }
 
-    // Photo previews
-    function setupPreview(inputId, imgId) {
-      document.getElementById(inputId).addEventListener('change', (e) => {
+    // Photo previews: each chosen file is decoded to confirm it is a real image.
+    // pendingPhotos[side] holds the verified, re-encoded JPEG until save.
+    const pendingPhotos = { front: null, back: null };
+    function setPhotoStatus(side, text, warn) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      const el = document.getElementById(cfg.statusId);
+      el.textContent = text || '';
+      el.classList.toggle('warn', !!warn);
+    }
+    function clearPhotoSlot(side) {
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      pendingPhotos[side] = null;
+      document.getElementById(cfg.inputId).value = '';
+      const img = document.getElementById(cfg.previewId);
+      img.removeAttribute('src');
+      img.style.display = 'none';
+      setPhotoStatus(side, '');
+    }
+    for (const cfg of PHOTO_SIDES) {
+      document.getElementById(cfg.inputId).addEventListener('change', async (e) => {
         const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = document.getElementById(imgId);
-          img.src = reader.result;
+        const side = cfg.side;
+        if (!file) { clearPhotoSlot(side); return; }
+        setPhotoStatus(side, 'Checking photo…');
+        try {
+          const prepared = await preparePhoto(file);
+          if (e.target.files[0] !== file) return; // user picked another file meanwhile
+          pendingPhotos[side] = prepared.blob;
+          const img = document.getElementById(cfg.previewId);
+          img.src = URL.createObjectURL(prepared.blob);
           img.style.display = 'block';
-        };
-        reader.readAsDataURL(file);
+          setPhotoStatus(side, `${cfg.label} photo OK · ${prepared.width} × ${prepared.height} px`);
+        } catch (err) {
+          clearPhotoSlot(side);
+          setPhotoStatus(side, `${cfg.label} photo rejected: not a readable image. Try a JPEG.`, true);
+        }
       });
     }
-    setupPreview('photoRough', 'previewRough');
-    setupPreview('photoSlab', 'previewSlab');
 
     document.getElementById('videoField').addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -777,22 +891,89 @@
       } else alert('Geolocation not supported');
     });
 
+
+    // App shell height follows the visual viewport, so when the on-screen
+    // keyboard opens the scroll area shrinks and the Save bar stays above it.
+    (function trackViewportHeight() {
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      const update = () => {
+        const h = vv ? vv.height : window.innerHeight;
+        root.style.setProperty('--app-h', Math.round(h) + 'px');
+      };
+      update();
+      if (vv) { vv.addEventListener('resize', update); vv.addEventListener('scroll', update); }
+      window.addEventListener('resize', update);
+      window.addEventListener('orientationchange', update);
+    })();
+
+    // When a Station A field gets focus (tap or Tab), make sure it and its label
+    // are fully visible inside the scroll area, below the header and above the
+    // Save bar. The browser's own focus scrolling can leave them at an edge.
+    (function keepFocusedFieldVisible() {
+      const form = document.getElementById('specimenForm');
+      const scroller = document.querySelector('main');
+      if (!form || !scroller) return;
+      const fieldLabel = (el) => {
+        const cell = el.closest('.row > div, .row-3 > div');
+        if (cell) return cell.querySelector('label');
+        let prev = el.previousElementSibling;
+        while (prev && prev.tagName !== 'LABEL' && !prev.matches('input,select,textarea,.row,.row-3,.photos,.tests,.photo-box')) prev = prev.previousElementSibling;
+        return prev && prev.tagName === 'LABEL' ? prev : null;
+      };
+      const ensureVisible = (el) => {
+        if (!el || el === document.body || !form.contains(el)) return;
+        const target = el.closest('.photo-box, .test-item') || el;
+        const lab = fieldLabel(target);
+        const box = scroller.getBoundingClientRect();
+        const r = target.getBoundingClientRect();
+        const top = lab ? Math.min(lab.getBoundingClientRect().top, r.top) : r.top;
+        const pad = 12;
+        if (r.bottom > box.bottom - pad) scroller.scrollTop += r.bottom - (box.bottom - pad);
+        else if (top < box.top + pad) scroller.scrollTop -= (box.top + pad) - top;
+      };
+      const later = (el) => requestAnimationFrame(() => requestAnimationFrame(() => ensureVisible(el)));
+      form.addEventListener('focusin', (e) => later(e.target));
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', () => later(document.activeElement));
+    })();
+
     document.getElementById('specimenForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const saveStatus = document.getElementById('saveStatus');
+      const showSaveStatus = (text, warn) => { saveStatus.textContent = text; saveStatus.classList.toggle('warn', !!warn); };
+      showSaveStatus('');
       if (document.getElementById('videoField').files[0] && !pendingVideoFile) {
         alert('Video still validating or exceeds the 30s limit.');
         return;
       }
-      if (!validateSizeInputs()) return;
+      // A photo was chosen but has not finished decoding/verifying (or was rejected).
+      for (const cfg of PHOTO_SIDES) {
+        if (document.getElementById(cfg.inputId).files[0] && !pendingPhotos[cfg.side]) {
+          showSaveStatus(`${cfg.label} photo is still being checked or is not a readable image.`, true);
+          return;
+        }
+      }
+      const rockIdEl = document.getElementById('rockId');
+      const rockId = (rockIdEl.value || '').trim().toUpperCase();
+      if (rockId && !ROCK_ID_RE.test(rockId)) {
+        showSaveStatus('Rock ID should look like UP8-PEN-011 (UP8, locality code, number). Leave it blank to assign one later.', true);
+        rockIdEl.focus();
+        return;
+      }
+      const missing = PHOTO_SIDES.filter(cfg => !pendingPhotos[cfg.side]).map(cfg => cfg.label.toLowerCase());
+      if (missing.length && !confirm(`No ${missing.join(' or ')} photo yet. Every specimen should have a front and a back photo.\n\nSave anyway?`)) {
+        return;
+      }
       const id = newSpecimenId();
       const data = {
         id,
         locality: document.getElementById('locality').value,
-        rockId: (document.getElementById('rockId').value || '').trim().toUpperCase(),
+        rockId,
         gps: document.getElementById('gps').value,
         weight: document.getElementById('weight').value,
-        size: readSizeFromForm(),
-        sizeUnit: 'in',
+        size: document.getElementById('size').value,
+        // New specimens are entered under the inches label.
+        sizeUnit: detectLengthUnit(document.getElementById('size').value) || 'in',
         testNotes: document.getElementById('testNotes').value,
         description: document.getElementById('description').value,
         mohs: document.getElementById('mohs').checked,
@@ -808,10 +989,13 @@
         soundness: document.getElementById('soundness').checked,
         cabNotes: document.getElementById('cabNotes') ? document.getElementById('cabNotes').value : '',
         metrology: document.getElementById('metrology') ? document.getElementById('metrology').value : '',
-        // Store attachment flags only: full-size photo data URLs overflow
-        // localStorage (about 5 MB) and are not shown or exported anyway.
-        photoRough: !!document.getElementById('previewRough').getAttribute('src'),
-        photoSlab: !!document.getElementById('previewSlab').getAttribute('src'),
+        // Attachment flags only; the photo bytes live in IndexedDB.
+        // photoRough/photoSlab are kept (same meaning: front/back) for exports
+        // and the Drive-bundle processor.
+        photoFront: !!pendingPhotos.front,
+        photoBack: !!pendingPhotos.back,
+        photoRough: !!pendingPhotos.front,
+        photoSlab: !!pendingPhotos.back,
         videoName: pendingVideoFile ? pendingVideoFile.name : null,
         videoMime: pendingVideoFile ? (pendingVideoFile.type || 'video/*') : null,
         videoSize: pendingVideoFile ? pendingVideoFile.size : null,
@@ -821,43 +1005,55 @@
       };
       data.ai = analyzeSpecimen(data);
       try {
-        for (const [kind, inputId] of [['rough', 'photoRough'], ['slab', 'photoSlab']]) {
-          const f = document.getElementById(inputId).files[0];
-          if (f) await putPhoto(`${id}:${kind}`, await shrinkPhoto(f));
+        for (const cfg of PHOTO_SIDES) {
+          if (pendingPhotos[cfg.side]) await putSidePhoto(id, cfg.side, pendingPhotos[cfg.side]);
         }
       } catch (err) {
-        alert('Could not store photos on this device: ' + (err && err.message ? err.message : err));
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
+        showSaveStatus('Could not store photos on this device: ' + (err && err.message ? err.message : err), true);
         return;
       }
       try {
         if (pendingVideoFile) await putVideoBlob(id, pendingVideoFile);
       } catch (err) {
-        alert('Could not store video in IndexedDB: ' + (err && err.message ? err.message : err));
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
+        showSaveStatus('Could not store video on this device: ' + (err && err.message ? err.message : err), true);
         return;
       }
       const list = loadSpecimens();
       list.unshift(data);
       if (!saveSpecimens(list)) {
+        for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
         if (pendingVideoFile) { try { await deleteVideoBlob(id); } catch (err) { console.warn(err); } }
         return;
       }
-      alert('Specimen saved to local ledger.');
+      const savedLocality = data.locality;
       document.getElementById('specimenForm').reset();
-      for (const imgId of ['previewRough', 'previewSlab']) {
-        const img = document.getElementById(imgId);
-        img.removeAttribute('src');
-        img.style.display = 'none';
+      for (const cfg of PHOTO_SIDES) clearPhotoSlot(cfg.side);
+      // Station B lives outside the form, so reset() does not clear it; clear it
+      // here so workshop notes do not leak into the next specimen.
+      for (const wid of ['cabNotes', 'metrology']) {
+        const el = document.getElementById(wid);
+        if (el) el.value = '';
       }
       clearPendingVideo();
+      // Keep the locality you were working at for the next specimen.
+      document.getElementById('locality').value = savedLocality;
+      rememberLocality(savedLocality);
+      renderLocalityRef();
+      const photoCount = PHOTO_SIDES.filter(cfg => pendingPhotosWasSaved(data, cfg.side)).length;
+      showSaveStatus(`Saved ${data.rockId || data.locality} to the ledger with ${photoCount} of 2 photos.` + (photoCount < 2 ? ' Add the missing photo from the Ledger.' : ''));
       renderLedger();
     });
+    function pendingPhotosWasSaved(data, side) {
+      return side === 'front' ? !!data.photoFront : !!data.photoBack;
+    }
 
     document.getElementById('analyzeBtn').addEventListener('click', () => {
       const data = {
         locality: document.getElementById('locality').value,
         weight: document.getElementById('weight').value,
-        size: readSizeFromForm(),
-        sizeUnit: 'in',
+        size: document.getElementById('size').value,
         testNotes: document.getElementById('testNotes').value,
         description: document.getElementById('description').value,
         mohs: document.getElementById('mohs').checked,
@@ -891,16 +1087,19 @@
       const payload = exportPayload(pending);
       for (const p of payload) {
         p.photos = {};
-        for (const kind of ['rough', 'slab']) {
+        // Keep the existing bundle keys (rough = front, slab = back) so the
+        // box-side Drive processor keeps working; photoSides labels them.
+        for (const cfg of PHOTO_SIDES) {
           try {
-            const blob = await getPhoto(`${p.id}:${kind}`);
-            if (blob) p.photos[kind] = await blobToDataUrl(blob);
+            const blob = await getSidePhoto(p.id, cfg.side);
+            if (blob) p.photos[cfg.legacy] = await blobToDataUrl(blob);
           } catch (e) { console.warn('Photo read failed', e); }
         }
+        p.photoSides = { rough: 'front', slab: 'back' };
       }
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       const name = `up8-intake-${stamp}.json`;
-      const file = new File([JSON.stringify({ schema: 'up8-fieldforge-bundle/2', sizeUnit: 'in', createdAt: new Date().toISOString(), specimens: payload })], name, { type: 'application/json' });
+      const file = new File([JSON.stringify({ schema: 'up8-fieldforge-bundle/1', createdAt: new Date().toISOString(), specimens: payload })], name, { type: 'application/json' });
       let delivered = false;
       try {
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -938,7 +1137,8 @@
         mode: 'no-cors',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(exportPayload(list))
-      }).then(() => alert('Sent (no-cors; check your Sheet for results)')).catch(() => alert('Send failed — check URL and Apps Script permissions'));
+      }).then(() => setExportStatus(`Request sent to the Sheets webhook at ${new Date().toLocaleTimeString()}. The browser can't confirm it arrived (no-cors), so check the Sheet. Sending again may add duplicate rows.`, 'warn'))
+        .catch(() => setExportStatus('Send failed: check the webhook URL, your connection and the Apps Script permissions.', 'warn'));
     });
 
     document.getElementById('printLabel').addEventListener('click', () => {
@@ -951,7 +1151,7 @@
         <strong>UP8 FieldForge</strong><br>
         ${s.id ? esc(s.id) + '<br>' : ''}
         ${esc(s.locality)} ${esc(s.gps)}<br>
-        ${esc(s.weight)} g · ${esc(formatSizeDisplay(s.size))}<br>
+        ${esc(s.weight)} g · ${esc(sizeDisplayText(s))}<br>
         ${s.ai ? esc(s.ai.id) + '<br>' + esc(s.ai.disposition) : ''}<br>
         <small>${s.timestamp && !isNaN(new Date(s.timestamp)) ? new Date(s.timestamp).toLocaleDateString() : ''}</small>
       `;
@@ -964,6 +1164,8 @@
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
         tab.classList.add('active');
         document.getElementById(tab.dataset.tab).classList.add('active');
+        document.body.classList.toggle('station-a', tab.dataset.tab === 'entry');
+        document.querySelector('main').scrollTop = 0;
         if (tab.dataset.tab === 'ledger') renderLedger();
       });
     });
@@ -972,11 +1174,124 @@
       if (confirm('Clear all local specimens? This cannot be undone.')) {
         localStorage.removeItem(STORAGE_KEY);
         localStorage.removeItem(LEGACY_STORAGE_KEY);
-        localStorage.removeItem(SIZE_UNIT_FLAG);
         try { await clearAllVideoBlobs(); } catch (e) { console.warn(e); }
         try { await clearPhotos(); } catch (e) { console.warn(e); }
         renderLedger();
       }
+    });
+
+
+    // ---- Remembered preferences (last locality, Sheets webhook URL) ----
+    const LAST_LOCALITY_KEY = 'up8_fieldforge_last_locality';
+    const WEBHOOK_KEY = 'up8_fieldforge_webhook_url';
+    const ROCK_ID_RE = /^UP8-(?:[A-Z]+\/[A-Z]+|[A-Z]+)-[0-9]{3,}$/;
+    function rememberLocality(v) {
+      try { localStorage.setItem(LAST_LOCALITY_KEY, v); } catch (e) { /* ignore */ }
+    }
+    (function restorePreferences() {
+      try {
+        const loc = localStorage.getItem(LAST_LOCALITY_KEY);
+        const sel = document.getElementById('locality');
+        if (loc && [...sel.options].some(o => o.value === loc)) sel.value = loc;
+        const hook = localStorage.getItem(WEBHOOK_KEY);
+        if (hook) document.getElementById('webhook').value = hook;
+      } catch (e) { /* ignore */ }
+    })();
+    document.getElementById('locality').addEventListener('change', (e) => { rememberLocality(e.target.value); renderLocalityRef(); });
+
+    // ---- Read-only locality reference (from UP8 Drive: Minefield_Database tab and
+    // "UP8 Site Reference Coordinates"). Never written into the GPS field. ----
+    const LOCALITY_REF = {
+      OLI: {
+        minfile: ['082ESW167 Oliver gravel pit', '082ESW084 Ballarat', '082ESW141 Contact Lake'],
+        gps: ['Oliver townsite 49.1823, -119.5501', 'Standard Mine 49.19944, -119.57694', 'Olalla 49.26696, -119.82623']
+      },
+      HED: {
+        minfile: ['092HSE038 Nickel Plate'],
+        gps: ['Mascot Mine 49.3744, -120.0381']
+      },
+      PRI: {
+        minfile: ['092HSE009 Princeton Agate'],
+        gps: []
+      },
+      'SIM/TUL': {
+        minfile: ['092HSE164 Asp Creek (Tulameen)'],
+        gps: []
+      }
+    };
+    function renderLocalityRef() {
+      const box = document.getElementById('localityRef');
+      const ref = LOCALITY_REF[document.getElementById('locality').value];
+      if (!ref || (!(ref.minfile || []).length && !(ref.gps || []).length)) {
+        box.hidden = true;
+        box.innerHTML = '';
+        return;
+      }
+      const list = (items) => `<ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`;
+      let html = '';
+      if ((ref.minfile || []).length) html += `<strong>MINFILE (regional context):</strong>${list(ref.minfile)}`;
+      if ((ref.gps || []).length) html += `<strong>Reference GPS:</strong>${list(ref.gps)}`;
+      html += '<span class="ref-note">Reference only. Prefer a GPS reading taken at the find spot; these are not filled in for you.</span>';
+      box.innerHTML = html;
+      box.hidden = false;
+    }
+    renderLocalityRef();
+    document.getElementById('webhook').addEventListener('change', (e) => {
+      try { localStorage.setItem(WEBHOOK_KEY, e.target.value.trim()); } catch (err) { /* ignore */ }
+    });
+    function setExportStatus(text, kind) {
+      const el = document.getElementById('exportStatus');
+      el.textContent = text || '';
+      el.classList.toggle('ok', kind === 'ok');
+      el.classList.toggle('warn', kind === 'warn');
+    }
+
+    // Ask the browser not to evict this site's stored specimens/photos.
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then(granted => {
+        console.log('FieldForge persistent storage:', granted ? 'granted' : 'not granted');
+      }).catch(() => {});
+    }
+
+    // ---- Ledger: add / replace a front or back photo on a saved specimen ----
+    let ledgerPhotoTarget = null;
+    document.getElementById('ledgerList').addEventListener('click', (e) => {
+      const btn = e.target.closest('.photo-edit');
+      if (!btn || btn.disabled) return;
+      ledgerPhotoTarget = { id: btn.dataset.photoId, side: btn.dataset.side };
+      const input = document.getElementById('ledgerPhotoInput');
+      input.value = '';
+      input.click();
+    });
+    document.getElementById('ledgerPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      const target = ledgerPhotoTarget;
+      ledgerPhotoTarget = null;
+      if (!file || !target) return;
+      const cfg = PHOTO_SIDES.find(p => p.side === target.side);
+      let prepared;
+      try {
+        prepared = await preparePhoto(file);
+      } catch (err) {
+        alert(`${cfg.label} photo rejected: that file is not a readable image. Try a JPEG.`);
+        return;
+      }
+      try {
+        await putSidePhoto(target.id, cfg.side, prepared.blob);
+      } catch (err) {
+        alert('Could not store the photo on this device: ' + (err && err.message ? err.message : err));
+        return;
+      }
+      const list = loadSpecimens();
+      const rec = list.find(s => s.id === target.id);
+      if (rec) {
+        if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; }
+        else { rec.photoBack = true; rec.photoSlab = true; }
+        // Photos changed, so include this specimen in the next Drive bundle again.
+        rec.bundledAt = null;
+        saveSpecimens(list);
+      }
+      renderLedger();
     });
 
     renderLedger();
