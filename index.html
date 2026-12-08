@@ -109,6 +109,30 @@
       main { overflow: visible; }
       .save-bar { display: none !important; }
     }
+    /* Background removal */
+    .bg-btn { width: 100%; margin-top: 8px; padding: 9px 10px; font-size: 13px; }
+    .bg-btn[hidden], .bg-edit[hidden] { display: none; }
+    .alpha-bg, .bg-frame.alpha-bg, .ledger-photo img.alpha-bg, .photo-box img.alpha-bg { background-color: #fff; background-image: linear-gradient(45deg,#cfcfcf 25%,transparent 25%,transparent 75%,#cfcfcf 75%),linear-gradient(45deg,#cfcfcf 25%,transparent 25%,transparent 75%,#cfcfcf 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+    .bg-modal { position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,.78); display: flex; align-items: flex-end; justify-content: center; }
+    .bg-modal[hidden] { display: none; }
+    .bg-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 0 0; width: 100%; max-width: 640px; max-height: 94dvh; overflow-y: auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+    .bg-sheet h3 { margin: 0 0 4px; font-size: 17px; }
+    .bg-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    .bg-compare figure { margin: 0; text-align: center; }
+    .bg-compare figcaption { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+    .bg-frame { border: 1px solid var(--line); border-radius: 8px; min-height: 150px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #000; }
+    .bg-frame img, .bg-frame canvas { display: block; max-width: 100%; max-height: 240px; width: auto; height: auto; }
+    .bg-progress { margin: 10px 0 4px; }
+    .bg-bar { height: 8px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+    .bg-bar > span { display: block; height: 100%; width: 0; background: var(--gold); transition: width .15s; }
+    .bg-bar.indet > span { width: 40%; animation: bgslide 1s ease-in-out infinite alternate; }
+    @keyframes bgslide { from { margin-left: 0; } to { margin-left: 60%; } }
+    .bg-choice { display: flex; gap: 8px; margin: 8px 0; border: 0; padding: 0; }
+    .bg-choice label { flex: 1; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font-size: 14px; }
+    .bg-choice input { width: auto; margin: 0; }
+    .bg-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .bg-actions button { flex: 1 1 120px; }
+    .bg-actions button[hidden] { display: none; }
     .ledger-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
     .ledger-photo { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; text-align: center; }
     .ledger-photo-label { font-size: 13px; color: var(--gold); font-weight: 600; }
@@ -134,6 +158,7 @@
     }
     button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
     button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .ai-result {
       background: var(--surface-2);
       border-left: 3px solid var(--gold);
@@ -247,12 +272,14 @@
             <div>Front</div>
             <input type="file" id="photoFront" accept="image/*" capture="environment" aria-label="Front photo">
             <img id="previewFront" alt="Preview of the front photo" style="display:none">
+            <button type="button" class="secondary bg-btn" id="bgBtnFront" hidden>Remove background</button>
             <div class="photo-status" id="statusFront" aria-live="polite"></div>
           </div>
           <div class="photo-box">
             <div>Back</div>
             <input type="file" id="photoBack" accept="image/*" capture="environment" aria-label="Back photo">
             <img id="previewBack" alt="Preview of the back photo" style="display:none">
+            <button type="button" class="secondary bg-btn" id="bgBtnBack" hidden>Remove background</button>
             <div class="photo-status" id="statusBack" aria-live="polite"></div>
           </div>
         </div>
@@ -354,6 +381,32 @@
     <button type="submit" form="specimenForm">Save Specimen</button>
     <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
     <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
+  </div>
+
+  <div id="bgModal" class="bg-modal" hidden role="dialog" aria-modal="true" aria-labelledby="bgTitle">
+    <div class="bg-sheet">
+      <h3 id="bgTitle">Remove background</h3>
+      <div class="meta" id="bgSub"></div>
+      <div class="bg-progress" id="bgProgress">
+        <div class="bg-bar" id="bgBar"><span id="bgBarFill"></span></div>
+        <div class="photo-status" id="bgProgressText" aria-live="polite"></div>
+      </div>
+      <div class="bg-compare">
+        <figure><div class="bg-frame" id="bgBeforeFrame"></div><figcaption>Original</figcaption></figure>
+        <figure><div class="bg-frame" id="bgAfterFrame"><span class="meta">Cut-out preview</span></div><figcaption id="bgAfterCap">Cut-out</figcaption></figure>
+      </div>
+      <fieldset class="bg-choice" id="bgChoice" disabled>
+        <label><input type="radio" name="bgMode" value="white" checked> White background</label>
+        <label><input type="radio" name="bgMode" value="transparent"> Transparent</label>
+      </fieldset>
+      <div class="photo-status" id="bgMsg" aria-live="polite"></div>
+      <div class="bg-actions">
+        <button type="button" id="bgAccept" disabled>Use cut-out</button>
+        <button type="button" class="secondary" id="bgRetry" hidden>Try again</button>
+        <button type="button" class="secondary" id="bgRevert" hidden>Revert to original</button>
+        <button type="button" class="secondary" id="bgCancel">Cancel</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -472,8 +525,8 @@
     // "rough" (front) / "slab" (back) keys, so new photos are written under BOTH
     // key names and reads prefer the new name, falling back to the old one.
     const PHOTO_SIDES = [
-      { side: 'front', legacy: 'rough', label: 'Front', inputId: 'photoFront', previewId: 'previewFront', statusId: 'statusFront' },
-      { side: 'back',  legacy: 'slab',  label: 'Back',  inputId: 'photoBack',  previewId: 'previewBack',  statusId: 'statusBack' }
+      { side: 'front', legacy: 'rough', label: 'Front', inputId: 'photoFront', previewId: 'previewFront', statusId: 'statusFront', bgBtnId: 'bgBtnFront' },
+      { side: 'back',  legacy: 'slab',  label: 'Back',  inputId: 'photoBack',  previewId: 'previewBack',  statusId: 'statusBack',  bgBtnId: 'bgBtnBack' }
     ];
     async function getSidePhoto(id, side) {
       const cfg = PHOTO_SIDES.find(p => p.side === side);
@@ -488,10 +541,18 @@
     }
     async function deleteSidePhoto(id, side) {
       const cfg = PHOTO_SIDES.find(p => p.side === side);
-      for (const k of [`${id}:${cfg.side}`, `${id}:${cfg.legacy}`]) {
+      for (const k of [`${id}:${cfg.side}`, `${id}:${cfg.legacy}`, `${id}:${cfg.side}:orig`]) {
         try { await deletePhoto(k); } catch (e) { console.warn(e); }
       }
     }
+    // Background removal keeps the photo you took at `<id>:<side>:orig`. The normal
+    // keys (`<id>:front`/`:back` and the legacy `:rough`/`:slab`) always hold the
+    // version to show and export, so Ledger thumbnails and the Drive bundle use the
+    // cut-out once it is accepted, with no other code needing to know about it.
+    const getOriginalPhoto = (id, side) => getPhoto(`${id}:${side}:orig`);
+    const putOriginalPhoto = (id, side, blob) => putPhoto(`${id}:${side}:orig`, blob);
+    const deleteOriginalPhoto = (id, side) => deletePhoto(`${id}:${side}:orig`);
+
     // Decode the file as an image. Throws if the browser cannot decode it
     // (e.g. a non-image file, or HEIC on a browser without HEIC support).
     async function decodeImageFile(file) {
@@ -677,7 +738,11 @@
         sizeUnit: storedSizeUnit(s),
         sizeInches: sizeInInches(s).text,
         cabNotesInches: metricTextToInches(s.cabNotes || ''),
-        metrologyInches: metricTextToInches(s.metrology || '')
+        metrologyInches: metricTextToInches(s.metrology || ''),
+        // 'white' / 'transparent' when the photo was run through background removal
+        // (the exported/bundled photo is then the cut-out), otherwise 'no'.
+        bgRemovedFront: s.bgFront || 'no',
+        bgRemovedBack: s.bgBack || 'no'
       }));
     }
 
@@ -714,6 +779,7 @@
             <div class="ledger-photo" data-photo-id="${esc(s.id)}" data-side="${cfg.side}">
               <div class="ledger-photo-label">${cfg.label}</div>
               <div class="ledger-photo-empty">No ${cfg.label.toLowerCase()} photo</div>
+              <button type="button" class="secondary bg-edit" data-photo-id="${esc(s.id)}" data-side="${cfg.side}" hidden>Remove background</button>
               <button type="button" class="secondary photo-edit" data-photo-id="${esc(s.id)}" data-side="${cfg.side}" ${s.id ? '' : 'disabled'}>Add ${cfg.label.toLowerCase()} photo</button>
             </div>`).join('')}
           </div>
@@ -758,8 +824,13 @@
             img.src = url;
             img.alt = `${cfg.label} photo of specimen ${s.rockId || s.id}`;
             img.loading = 'lazy';
+            const bgMode = cfg.side === 'front' ? s.bgFront : s.bgBack;
+            if (bgMode === 'transparent') img.classList.add('alpha-bg');
             slot.querySelector('.ledger-photo-empty').replaceWith(img);
             slot.querySelector('.photo-edit').textContent = `Replace ${cfg.label.toLowerCase()} photo`;
+            const editBtn = slot.querySelector('.bg-edit');
+            editBtn.hidden = false;
+            editBtn.textContent = bgMode ? `Edit background (${bgMode})` : 'Remove background';
           } catch (e) {
             console.warn('Ledger photo load failed', e);
           }
@@ -807,6 +878,10 @@
     // Photo previews: each chosen file is decoded to confirm it is a real image.
     // pendingPhotos[side] holds the verified, re-encoded JPEG until save.
     const pendingPhotos = { front: null, back: null };
+    // When a cut-out is accepted before saving, the photo you took is kept here
+    // (saved at `<id>:<side>:orig` on Save) and pendingPhotos holds the cut-out.
+    const pendingOriginals = { front: null, back: null };
+    const pendingBg = { front: null, back: null };
     function setPhotoStatus(side, text, warn) {
       const cfg = PHOTO_SIDES.find(p => p.side === side);
       const el = document.getElementById(cfg.statusId);
@@ -816,10 +891,15 @@
     function clearPhotoSlot(side) {
       const cfg = PHOTO_SIDES.find(p => p.side === side);
       pendingPhotos[side] = null;
+      pendingOriginals[side] = null;
+      pendingBg[side] = null;
       document.getElementById(cfg.inputId).value = '';
       const img = document.getElementById(cfg.previewId);
       img.removeAttribute('src');
+      img.classList.remove('alpha-bg');
       img.style.display = 'none';
+      const bgBtn = document.getElementById(cfg.bgBtnId);
+      bgBtn.hidden = true; bgBtn.textContent = 'Remove background';
       setPhotoStatus(side, '');
     }
     for (const cfg of PHOTO_SIDES) {
@@ -832,9 +912,14 @@
           const prepared = await preparePhoto(file);
           if (e.target.files[0] !== file) return; // user picked another file meanwhile
           pendingPhotos[side] = prepared.blob;
+          pendingOriginals[side] = null;
+          pendingBg[side] = null;
           const img = document.getElementById(cfg.previewId);
+          img.classList.remove('alpha-bg');
           img.src = URL.createObjectURL(prepared.blob);
           img.style.display = 'block';
+          const bgBtn = document.getElementById(cfg.bgBtnId);
+          bgBtn.hidden = false; bgBtn.textContent = 'Remove background';
           setPhotoStatus(side, `${cfg.label} photo OK · ${prepared.width} × ${prepared.height} px`);
         } catch (err) {
           clearPhotoSlot(side);
@@ -996,6 +1081,10 @@
         photoBack: !!pendingPhotos.back,
         photoRough: !!pendingPhotos.front,
         photoSlab: !!pendingPhotos.back,
+        // Background removal: null, 'white' or 'transparent'. The original photo
+        // is kept in IndexedDB so the cut-out can be reverted.
+        bgFront: pendingPhotos.front ? pendingBg.front : null,
+        bgBack: pendingPhotos.back ? pendingBg.back : null,
         videoName: pendingVideoFile ? pendingVideoFile.name : null,
         videoMime: pendingVideoFile ? (pendingVideoFile.type || 'video/*') : null,
         videoSize: pendingVideoFile ? pendingVideoFile.size : null,
@@ -1007,6 +1096,7 @@
       try {
         for (const cfg of PHOTO_SIDES) {
           if (pendingPhotos[cfg.side]) await putSidePhoto(id, cfg.side, pendingPhotos[cfg.side]);
+          if (pendingPhotos[cfg.side] && pendingOriginals[cfg.side]) await putOriginalPhoto(id, cfg.side, pendingOriginals[cfg.side]);
         }
       } catch (err) {
         for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
@@ -1278,6 +1368,8 @@
       }
       try {
         await putSidePhoto(target.id, cfg.side, prepared.blob);
+        // A new photo replaces any earlier cut-out and its saved original.
+        try { await deleteOriginalPhoto(target.id, cfg.side); } catch (e2) { console.warn(e2); }
       } catch (err) {
         alert('Could not store the photo on this device: ' + (err && err.message ? err.message : err));
         return;
@@ -1285,13 +1377,235 @@
       const list = loadSpecimens();
       const rec = list.find(s => s.id === target.id);
       if (rec) {
-        if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; }
-        else { rec.photoBack = true; rec.photoSlab = true; }
+        if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; rec.bgFront = null; }
+        else { rec.photoBack = true; rec.photoSlab = true; rec.bgBack = null; }
         // Photos changed, so include this specimen in the next Drive bundle again.
         rec.bundledAt = null;
         saveSpecimens(list);
       }
       renderLedger();
+    });
+
+    // ---- Background removal ---------------------------------------------------
+    // Runs in the browser. The engine (ONNX Runtime Web + the U2-Net-P model, about
+    // 15 MB) is only downloaded the first time someone taps "Remove background",
+    // then kept by the service worker so it works offline afterwards.
+    let bgEnginePromise = null;
+    function loadBgEngine() {
+      if (window.FFBgRemove) return Promise.resolve(window.FFBgRemove);
+      if (!bgEnginePromise) {
+        bgEnginePromise = new Promise((resolve, reject) => {
+          const el = document.createElement('script');
+          el.src = 'vendor/bgremove/bgremove.js';
+          el.onload = () => resolve(window.FFBgRemove);
+          el.onerror = () => reject(new Error('Could not load background removal. Check your connection and try again.'));
+          document.head.appendChild(el);
+        }).catch(e => { bgEnginePromise = null; throw e; });
+      }
+      return bgEnginePromise;
+    }
+
+    const bgEl = (id) => document.getElementById(id);
+    let bgSession = null;   // one editor open at a time
+
+    // opts: { title, sub, loadOriginal(): Promise<Blob>, currentMode, onAccept(blob, mode), onRevert() }
+    async function openBgEditor(opts) {
+      if (bgSession) return;
+      const session = bgSession = { cancelled: false, result: null, urls: [] };
+      const modal = bgEl('bgModal');
+      const restoreFocus = document.activeElement;
+      const done = () => {
+        session.cancelled = true;
+        session.urls.forEach(u => URL.revokeObjectURL(u));
+        session.result = null;
+        modal.hidden = true;
+        bgSession = null;
+        if (restoreFocus && restoreFocus.focus) { try { restoreFocus.focus(); } catch (e) { /* ignore */ } }
+      };
+      const setBar = (f) => {
+        const bar = bgEl('bgBar');
+        bar.classList.toggle('indet', f == null);
+        bgEl('bgBarFill').style.width = f == null ? '' : Math.round(f * 100) + '%';
+      };
+      const setMsg = (t, warn) => { const m = bgEl('bgMsg'); m.textContent = t || ''; m.classList.toggle('warn', !!warn); };
+      const mode = () => (document.querySelector('input[name=bgMode]:checked') || {}).value || 'white';
+
+      bgEl('bgTitle').textContent = opts.title;
+      bgEl('bgSub').textContent = opts.sub || '';
+      bgEl('bgBeforeFrame').innerHTML = '';
+      bgEl('bgAfterFrame').innerHTML = '<span class="meta">Cut-out preview</span>';
+      bgEl('bgAfterCap').textContent = 'Cut-out';
+      bgEl('bgAccept').disabled = true;
+      bgEl('bgRetry').hidden = true;
+      bgEl('bgRevert').hidden = !opts.currentMode;
+      bgEl('bgChoice').disabled = true;
+      for (const r of document.querySelectorAll('input[name=bgMode]')) r.checked = r.value === (opts.currentMode || 'white');
+      bgEl('bgProgress').hidden = false;
+      setMsg(''); setBar(0);
+      bgEl('bgProgressText').textContent = 'Starting…';
+      modal.hidden = false;
+      bgEl('bgCancel').focus();
+
+      const showAfter = () => {
+        if (!session.result) return;
+        const m = mode();
+        const canvas = window.FFBgRemove.compose(session.result, m);
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', 'Cut-out preview');
+        const frame = bgEl('bgAfterFrame');
+        frame.classList.toggle('alpha-bg', m === 'transparent');
+        frame.innerHTML = ''; frame.appendChild(canvas);
+        bgEl('bgAfterCap').textContent = m === 'transparent' ? 'Cut-out (transparent)' : 'Cut-out (white)';
+      };
+
+      const run = async () => {
+        bgEl('bgRetry').hidden = true; bgEl('bgAccept').disabled = true; bgEl('bgChoice').disabled = true;
+        bgEl('bgProgress').hidden = false; setMsg('');
+        try {
+          const original = await opts.loadOriginal();
+          if (!original) throw new Error('The original photo could not be found on this device.');
+          if (session.cancelled) return;
+          const url = URL.createObjectURL(original); session.urls.push(url);
+          const img = new Image(); img.alt = 'Original photo'; img.src = url;
+          bgEl('bgBeforeFrame').innerHTML = ''; bgEl('bgBeforeFrame').appendChild(img);
+          const engine = await loadBgEngine();
+          if (session.cancelled) return;
+          await engine.load((phase, f) => {
+            if (session.cancelled) return;
+            if (phase === 'download') {
+              setBar(f);
+              bgEl('bgProgressText').textContent = f < 1
+                ? `Downloading the cut-out tools (first time only, about 15 MB): ${Math.round(f * 100)}%`
+                : 'Download finished.';
+            } else {
+              setBar(null);
+              bgEl('bgProgressText').textContent = 'Starting the cut-out engine…';
+            }
+          });
+          if (session.cancelled) return;
+          setBar(null);
+          const result = await engine.cutout(original, (t) => { if (!session.cancelled) bgEl('bgProgressText').textContent = t; });
+          if (session.cancelled) return;
+          session.result = result;
+          showAfter();
+          bgEl('bgProgress').hidden = true;
+          bgEl('bgChoice').disabled = false;
+          bgEl('bgAccept').disabled = false;
+          setMsg('Check the edges. Pick a background, then tap "Use cut-out". Your original photo is kept so you can revert.');
+        } catch (err) {
+          if (session.cancelled) return;
+          console.warn('Background removal failed', err);
+          bgEl('bgProgress').hidden = true;
+          const offline = !navigator.onLine;
+          let why = err && err.message ? err.message : 'Background removal failed.';
+          if (err && err.name === 'TypeError') why = 'Could not download the cut-out tools.';   // fetch() network failure
+          if (!/[.!?]$/.test(why)) why += '.';
+          setMsg(why + (offline ? ' You appear to be offline. The tools (about 15 MB) download the first time only; after that it works offline.' : ' Check your connection and tap Try again.') + ' Your photo was not changed.', true);
+          bgEl('bgRetry').hidden = false;
+        }
+      };
+
+      for (const r of document.querySelectorAll('input[name=bgMode]')) r.onchange = showAfter;
+      bgEl('bgCancel').onclick = done;
+      bgEl('bgRetry').onclick = run;
+      modal.onkeydown = (e) => { if (e.key === 'Escape') done(); };
+      bgEl('bgAccept').onclick = async () => {
+        if (!session.result) return;
+        const m = mode();
+        bgEl('bgAccept').disabled = true; setMsg('Saving…');
+        try {
+          const canvas = window.FFBgRemove.compose(session.result, m);
+          const blob = await new Promise(r => canvas.toBlob(r, m === 'white' ? 'image/jpeg' : 'image/png', 0.92));
+          if (!blob) throw new Error('Could not encode the cut-out.');
+          await opts.onAccept(blob, m);
+          done();
+        } catch (err) {
+          bgEl('bgAccept').disabled = false;
+          setMsg('Could not save the cut-out: ' + (err && err.message ? err.message : err), true);
+        }
+      };
+      bgEl('bgRevert').onclick = async () => {
+        try { await opts.onRevert(); done(); }
+        catch (err) { setMsg('Could not revert: ' + (err && err.message ? err.message : err), true); }
+      };
+      run();
+    }
+
+    // Station A (photo not saved yet)
+    for (const cfg of PHOTO_SIDES) {
+      bgEl(cfg.bgBtnId).addEventListener('click', () => {
+        const side = cfg.side;
+        if (!pendingPhotos[side]) return;
+        openBgEditor({
+          title: `Remove background · ${cfg.label}`,
+          sub: 'Works on this device. Nothing is uploaded.',
+          currentMode: pendingBg[side],
+          loadOriginal: async () => pendingOriginals[side] || pendingPhotos[side],
+          onAccept: async (blob, mode) => {
+            if (!pendingOriginals[side]) pendingOriginals[side] = pendingPhotos[side];
+            pendingPhotos[side] = blob;
+            pendingBg[side] = mode;
+            showPendingPreview(cfg, blob, mode);
+          },
+          onRevert: async () => {
+            if (pendingOriginals[side]) pendingPhotos[side] = pendingOriginals[side];
+            pendingOriginals[side] = null;
+            pendingBg[side] = null;
+            showPendingPreview(cfg, pendingPhotos[side], null);
+          }
+        });
+      });
+    }
+    function showPendingPreview(cfg, blob, mode) {
+      const img = bgEl(cfg.previewId);
+      const old = img.src;
+      img.src = URL.createObjectURL(blob);
+      if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+      img.classList.toggle('alpha-bg', mode === 'transparent');
+      const btn = bgEl(cfg.bgBtnId);
+      btn.textContent = mode ? `Edit background (${mode})` : 'Remove background';
+      setPhotoStatus(cfg.side, mode ? `${cfg.label} photo: background removed (${mode}). The original is kept.` : `${cfg.label} photo: original restored.`);
+    }
+
+    // Ledger (already-saved specimens)
+    bgEl('ledgerList').addEventListener('click', (e) => {
+      const btn = e.target.closest('.bg-edit');
+      if (!btn) return;
+      const id = btn.dataset.photoId, side = btn.dataset.side;
+      const cfg = PHOTO_SIDES.find(p => p.side === side);
+      const rec = loadSpecimens().find(s => s.id === id);
+      if (!cfg || !rec) return;
+      const flag = side === 'front' ? 'bgFront' : 'bgBack';
+      const updateRec = (mode) => {
+        const list = loadSpecimens();
+        const r = list.find(s => s.id === id);
+        if (!r) return;
+        r[flag] = mode;
+        r.bundledAt = null;            // photo changed: include in the next Drive bundle again
+        saveSpecimens(list);
+      };
+      openBgEditor({
+        title: `Remove background · ${cfg.label}`,
+        sub: `${rec.rockId || rec.id}. Works on this device. Nothing is uploaded.`,
+        currentMode: rec[flag] || null,
+        loadOriginal: async () => (await getOriginalPhoto(id, side)) || (await getSidePhoto(id, side)),
+        onAccept: async (blob, mode) => {
+          const existing = await getOriginalPhoto(id, side);
+          if (!existing) {
+            const current = await getSidePhoto(id, side);
+            if (current) await putOriginalPhoto(id, side, current);
+          }
+          await putSidePhoto(id, side, blob);
+          updateRec(mode);
+          renderLedger();
+        },
+        onRevert: async () => {
+          const orig = await getOriginalPhoto(id, side);
+          if (orig) { await putSidePhoto(id, side, orig); await deleteOriginalPhoto(id, side); }
+          updateRec(null);
+          renderLedger();
+        }
+      });
     });
 
     renderLedger();

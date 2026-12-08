@@ -6,14 +6,27 @@ if (workbox) {
   console.log('Workbox loaded');
 
   workbox.precaching.precacheAndRoute([
-    { url: '/', revision: '10' },
-    { url: '/index.html', revision: '10' },
-    { url: '/manifest.json', revision: '10' },
-    { url: '/favicon.ico', revision: '10' },
-    { url: '/assets/icon-192.png', revision: '10' },
-    { url: '/assets/icon-512.png', revision: '10' },
-    { url: '/assets/apple-touch-icon.png', revision: '10' }
+    { url: '/', revision: '11' },
+    { url: '/index.html', revision: '11' },
+    { url: '/manifest.json', revision: '11' },
+    { url: '/favicon.ico', revision: '11' },
+    { url: '/assets/icon-192.png', revision: '11' },
+    { url: '/assets/icon-512.png', revision: '11' },
+    { url: '/assets/apple-touch-icon.png', revision: '11' }
   ]);
+
+  // Background-removal engine (ONNX Runtime Web + the U2-Net-P model, ~15 MB).
+  // NOT precached, so installing the app stays small. It is fetched the first
+  // time someone taps "Remove background", then kept here so it works offline.
+  workbox.routing.registerRoute(
+    ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/vendor/bgremove/'),
+    new workbox.strategies.CacheFirst({
+      cacheName: 'fieldforge-bgremove-v1',
+      plugins: [
+        new workbox.cacheableResponse.CacheableResponsePlugin({ statuses: [200] })
+      ]
+    })
+  );
 
   // Navigation requests: NetworkFirst so app updates reach installed users,
   // falling back to the cached shell when offline.

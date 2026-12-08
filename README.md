@@ -29,6 +29,13 @@ For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL 
 - **Send photos to Drive inbox** (Export tab) packs every specimen not yet sent into one `up8-intake-<time>.json` (`schema: up8-fieldforge-bundle/1`, photos as data URLs) and opens the share sheet (or downloads). Save it to Google Drive › `01_Intake_Media/_Inbox`.
 - A box-side job then removes backgrounds locally (no cloud AI), saves JPGs on brand black `#0B0D10`, files them under `UP8 Specimen Photos + Vids/<Rock_ID>/`, and logs a row in the **Field Intake** tab of the COMPLETE sheet. The app itself makes no network calls for this.
 
+### Remove background (Front / Back photos)
+- Each photo has a **Remove background** button (Station A once a photo is chosen, and the Ledger for saved specimens). It opens a before/after preview, lets you pick a **white** or **transparent** background, then **Use cut-out**, **Revert to original** or **Cancel**.
+- It runs entirely in the browser (ONNX Runtime Web + the U²-Net-P model, both MIT/Apache-2.0 and self-hosted in `vendor/bgremove/`). No API key, nothing is uploaded.
+- The engine (about 15 MB: 10.5 MB WebAssembly + 4.6 MB model) is downloaded the first time someone taps the button, then kept by the service worker (`fieldforge-bgremove-v1` cache) so it works offline. It is **not** precached, so installing the app stays small.
+- Storage: the normal keys (`<id>:front` / `:back` and the legacy `:rough` / `:slab`) always hold the version to show and export, so the Ledger thumbnails and the Drive bundle use the cut-out. The photo you took is kept at `<id>:front:orig` / `<id>:back:orig` so it can be reverted. White cut-outs are JPEG, transparent ones are PNG; cut-outs are at most 1600 px on the long edge.
+- Records get `bgFront` / `bgBack` (`white`, `transparent` or empty). Exports append `bgRemovedFront` / `bgRemovedBack` (`white` / `transparent` / `no`) at the end, so existing Sheet columns don't shift. The Drive bundle is still `bundle/1` with `photos.rough` / `photos.slab`; a transparent cut-out arrives as a PNG data URL.
+
 ### Specimen video notes
 - Capture or upload via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
 - Blob stored in IndexedDB (`up8_fieldforge_videos`) under the specimen `id`; ledger plays it locally and can show an optional external `videoUrl`.
