@@ -235,8 +235,9 @@
             <input type="number" id="weight" step="0.1" min="0" placeholder="e.g. 64.4">
           </div>
           <div>
-            <label>Size L × W × H (cm)</label>
-            <input type="text" id="size" placeholder="e.g. 5.2 × 3.8 × 2.1">
+            <label for="size">Size L × W × H (inches)</label>
+            <input type="text" id="size" placeholder="e.g. 2.05 × 1.50 × 0.83" aria-describedby="sizeUnitNote">
+            <div class="photo-status" id="sizeUnitNote">Inches. Older specimens saved in cm are shown converted to inches.</div>
           </div>
         </div>
 
@@ -296,9 +297,9 @@
         <h2>Station B — Workshop Slabbing & Metrology</h2>
         <p class="meta">Cabochon stencils, kerf notes, dimensional metrology, and workshop notes. Photos from Station A stay on this device.</p>
         <label>Cabochon / Cut notes</label>
-        <textarea id="cabNotes" rows="2" placeholder="Planned 30x22mm oval, kerf 1.2mm, template used..."></textarea>
+        <textarea id="cabNotes" rows="2" placeholder="Planned 1.18 × 0.87 in oval, kerf 0.05 in, template used..."></textarea>
         <label>Metrology / dimensions after slab</label>
-        <input type="text" id="metrology" placeholder="Slab thickness 4.2mm, usable face 28x20mm">
+        <input type="text" id="metrology" placeholder="Slab thickness 0.17 in, usable face 1.10 × 0.79 in">
         <p class="meta">Photos from Station A are available in the ledger.</p>
       </div>
     </div>
@@ -558,6 +559,69 @@
       }
     }
 
+    // ---- Dimensions in inches -------------------------------------------------
+    // The Size field is labelled in inches. Records saved before this change were
+    // entered under a "Size L × W × H (cm)" label and carry no sizeUnit, so they
+    // are treated as centimetres (unless the text itself names a unit). Stored
+    // records are never rewritten: conversion happens only when displaying or
+    // exporting, and the original value is shown next to the converted one.
+    const CM_PER_IN = 2.54;
+    const MM_PER_IN = 25.4;
+    function formatInches(n) {
+      if (!Number.isFinite(n)) return '';
+      return (Math.round(n * 100) / 100).toFixed(2);
+    }
+    function detectLengthUnit(str) {
+      const t = String(str || '');
+      if (/\bin(?:ch(?:es)?)?\b|["″]/i.test(t)) return 'in';
+      if (/\bmm\b|millimet/i.test(t)) return 'mm';
+      if (/\bcm\b|centimet/i.test(t)) return 'cm';
+      return null;
+    }
+    function toInches(n, unit) {
+      if (unit === 'cm') return n / CM_PER_IN;
+      if (unit === 'mm') return n / MM_PER_IN;
+      return n;
+    }
+    // Unit a stored size is in: explicit sizeUnit, else a unit written in the
+    // text, else cm for records saved before the inches change.
+    function storedSizeUnit(s) {
+      if (s && (s.sizeUnit === 'in' || s.sizeUnit === 'cm' || s.sizeUnit === 'mm')) return s.sizeUnit;
+      return detectLengthUnit(s && s.size) || 'cm';
+    }
+    // Returns { text, converted, original, originalUnit }.
+    // text: inches for display ('' if no size). converted: true when the stored
+    // value was in cm/mm. original: the stored text as typed.
+    function sizeInInches(s) {
+      const raw = String((s && s.size) || '').trim();
+      if (!raw) return { text: '', converted: false, original: '', originalUnit: '' };
+      const unit = storedSizeUnit(s);
+      const nums = raw.match(/\d+(?:\.\d+)?/g);
+      if (unit === 'in' || !nums) {
+        const hasUnit = detectLengthUnit(raw) === 'in';
+        return { text: nums && !hasUnit ? raw + ' in' : raw, converted: false, original: raw, originalUnit: unit };
+      }
+      const parts = nums.map(n => formatInches(toInches(parseFloat(n), unit)));
+      return { text: parts.join(' × ') + ' in', converted: true, original: raw, originalUnit: unit };
+    }
+    function sizeDisplayText(s) {
+      const r = sizeInInches(s);
+      if (!r.text) return '';
+      const unitSuffix = detectLengthUnit(r.original) ? '' : ' ' + r.originalUnit;
+      return r.converted ? `${r.text} (saved as ${r.original}${unitSuffix})` : r.text;
+    }
+    // Workshop free text (cab notes, metrology): convert only quantities that
+    // name mm or cm, e.g. "30x22mm" -> "1.18 × 0.87 in". Text without a unit is
+    // left alone because its unit is unknown.
+    function metricTextToInches(text) {
+      if (!text) return text;
+      let t = String(text);
+      t = t.replace(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?\s*(mm|cm)\b/gi,
+        (_, a, b, c, unit) => [a, b, c].filter(Boolean).map(v => formatInches(toInches(parseFloat(v), unit.toLowerCase()))).join(' × ') + ' in');
+      t = t.replace(/(\d+(?:\.\d+)?)\s*(mm|cm)\b/gi, (_, n, unit) => formatInches(toInches(parseFloat(n), unit.toLowerCase())) + ' in');
+      return t;
+    }
+
     function loadSpecimens() {
       migrateV2toV3();
       try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
@@ -607,7 +671,13 @@
         ai: s.ai || null,
         // Appended at the end so existing Sheet column positions don't shift.
         photoFront: (s.photoFront != null ? s.photoFront : s.photoRough) ? 'yes' : 'no',
-        photoBack: (s.photoBack != null ? s.photoBack : s.photoSlab) ? 'yes' : 'no'
+        photoBack: (s.photoBack != null ? s.photoBack : s.photoSlab) ? 'yes' : 'no',
+        // Inches. `size` above stays exactly as saved (older records: cm).
+        // These columns say what unit that is and give the inches value.
+        sizeUnit: storedSizeUnit(s),
+        sizeInches: sizeInInches(s).text,
+        cabNotesInches: metricTextToInches(s.cabNotes || ''),
+        metrologyInches: metricTextToInches(s.metrology || '')
       }));
     }
 
@@ -636,7 +706,7 @@
       container.innerHTML = list.map((s) => `
         <div class="ledger-item" data-id="${esc(s.id)}">
           <strong>${s.rockId ? esc(s.rockId) + ' · ' : (s.id ? esc(s.id) + ' · ' : '')}${esc(s.locality || 'Unknown')} ${s.gps ? '· ' + esc(s.gps) : ''}</strong><br>
-          ${esc(s.weight || '?')} g · ${esc(s.size || 'size n/a')}<br>
+          ${esc(s.weight || '?')} g · ${esc(sizeDisplayText(s) || 'size n/a')}<br>
           <span class="meta">${esc(s.description || s.testNotes || 'No notes')}</span><br>
           ${s.ai ? `<span class="disposition disp-${esc(s.ai.dispositionClass)}">${esc(s.ai.disposition)}</span> · ~${esc(s.ai.value)}` : ''}
           <div class="ledger-photos">
@@ -902,6 +972,8 @@
         gps: document.getElementById('gps').value,
         weight: document.getElementById('weight').value,
         size: document.getElementById('size').value,
+        // New specimens are entered under the inches label.
+        sizeUnit: detectLengthUnit(document.getElementById('size').value) || 'in',
         testNotes: document.getElementById('testNotes').value,
         description: document.getElementById('description').value,
         mohs: document.getElementById('mohs').checked,
@@ -994,7 +1066,7 @@
         <strong>Suggested ID:</strong> ${esc(ai.id)}<br>
         <strong>Value range:</strong> ${esc(ai.value)}<br>
         <strong>Disposition:</strong> <span class="disposition disp-${esc(ai.dispositionClass)}">${esc(ai.disposition)}</span><br>
-        <span class="meta">SG formula reminder: weight in air / (weight in air − weight in water). Kerf typically 1.0–1.5mm for cabbing.</span>
+        <span class="meta">SG formula reminder: weight in air / (weight in air − weight in water). Kerf typically 0.04–0.06 in for cabbing.</span>
       `;
     });
 
@@ -1079,7 +1151,7 @@
         <strong>UP8 FieldForge</strong><br>
         ${s.id ? esc(s.id) + '<br>' : ''}
         ${esc(s.locality)} ${esc(s.gps)}<br>
-        ${esc(s.weight)} g · ${esc(s.size)}<br>
+        ${esc(s.weight)} g · ${esc(sizeDisplayText(s))}<br>
         ${s.ai ? esc(s.ai.id) + '<br>' + esc(s.ai.disposition) : ''}<br>
         <small>${s.timestamp && !isNaN(new Date(s.timestamp)) ? new Date(s.timestamp).toLocaleDateString() : ''}</small>
       `;

@@ -5,7 +5,7 @@
 Single-file progressive web app for field specimen intake, dual-station photography, diagnostic tests, specimen ledger with lineage, AI copilot, printable labels, and Google Sheets export.
 
 ## Features
-- **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, front + back photo upload (each file is checked to be a readable image; saving without one asks for confirmation), optional field video (≤30s; stored in IndexedDB, not localStorage), weight, size, visual description
+- **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, front + back photo upload (each file is checked to be a readable image; saving without one asks for confirmation), optional field video (≤30s; stored in IndexedDB, not localStorage), weight (grams), size L×W×H in inches, visual description
 - **Station B — Workshop**: cabochon stencil / metrology notes, kerf guidance, dimensional tracking after slabbing
 - Diagnostic protocol: Mohs (with value), SG (with value), streak (with color), acid, UV, magnet, candling, soundness + notes
 - Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration
@@ -33,6 +33,12 @@ For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL 
 - Capture or upload via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
 - Blob stored in IndexedDB (`up8_fieldforge_videos`) under the specimen `id`; ledger plays it locally and can show an optional external `videoUrl`.
 - Storage key: `up8_fieldforge_specimens_v3` (auto-migrates from `..._v2` and assigns missing ids).
+
+### Dimensions in inches
+- The Station A **Size L × W × H** field is in **inches**. New specimens are saved with `sizeUnit: "in"`. If the typed size names another unit (`cm`, `mm`), that unit is recorded instead.
+- Specimens saved before this change were entered under a "(cm)" label and have no `sizeUnit`. They are **not rewritten**. The Ledger and printed labels show them converted to inches with the original next to it, for example `2.05 × 1.5 × 0.83 in (saved as 5.2 × 3.8 × 2.1 cm)`. A unit written in the saved text (`mm`, `cm`, `in`) is honoured.
+- Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
+- Station B workshop placeholders and the assistant's kerf reminder use inches. In exports, workshop text is converted only where a quantity names `mm` or `cm`.
 
 ## Integration with uniqueperspective8.com
 - Header and footer link back to the main site and education hub.
