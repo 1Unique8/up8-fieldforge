@@ -6,8 +6,8 @@ if (workbox) {
   console.log('Workbox loaded');
 
   workbox.precaching.precacheAndRoute([
-    { url: '/', revision: '11' },
-    { url: '/index.html', revision: '11' },
+    { url: '/', revision: '13' },
+    { url: '/index.html', revision: '13' },
     { url: '/manifest.json', revision: '11' },
     { url: '/favicon.ico', revision: '11' },
     { url: '/assets/icon-192.png', revision: '11' },
