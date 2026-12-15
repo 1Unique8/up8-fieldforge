@@ -109,6 +109,21 @@
       main { overflow: visible; }
       .save-bar { display: none !important; }
     }
+    /* Video: in-app recorder + Drive upload status */
+    .vid-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 6px 0 10px; }
+    .vid-actions button { flex: 1 1 150px; padding: 10px 12px; font-size: 14px; }
+    .vid-or { font-size: 12px; color: var(--text-muted); margin: 2px 0 6px; }
+    .rec-video { display: block; width: 100%; max-height: 52dvh; background: #000; border-radius: 10px; margin: 10px 0 6px; object-fit: contain; }
+    .rec-dot { color: #ff5a4f; }
+    .vd { margin-top: 8px; font-size: 13px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .vd a { color: var(--gold); }
+    .vd-state { font-weight: 600; }
+    .vd-done .vd-state { color: var(--ok, #6fcf8e); }
+    .vd-failed .vd-state { color: var(--warn); }
+    .vd-uploading .vd-state, .vd-queued .vd-state { color: var(--gold); }
+    .vd progress { width: 100%; height: 8px; accent-color: var(--gold); }
+    .vd button { padding: 6px 12px; font-size: 13px; }
+    .drive-queue { margin-top: 8px; }
     /* Background removal */
     .bg-btn { width: 100%; margin-top: 8px; padding: 9px 10px; font-size: 13px; }
     .bg-btn[hidden], .bg-edit[hidden] { display: none; }
@@ -287,9 +302,12 @@
         <label>Field Video (optional, ≤30s)</label>
         <div class="photo-box">
           <div>Clip / Rotate</div>
+          <div class="vid-actions"><button type="button" id="recBtn">Record clip (rear camera)</button></div>
+          <div class="vid-or">or use the camera app / pick a file:</div>
           <input type="file" id="videoField" accept="video/*" capture="environment">
-          <video id="previewVideo" controls style="display:none"></video>
+          <video id="previewVideo" controls playsinline style="display:none"></video>
           <div id="videoMeta" class="video-meta"></div>
+          <div id="videoDriveHint" class="video-meta" aria-live="polite"></div>
         </div>
 
         <label>Diagnostic Tests</label>
@@ -369,6 +387,20 @@
         <div id="exportStatus" class="export-status" aria-live="polite"></div>
         <div id="labelPreview" class="label-preview" style="display:none;"></div>
       </div>
+      <div class="card" id="driveCard">
+        <h2>Videos to Google Drive</h2>
+        <p class="meta">Each specimen's clip uploads in the background to <strong>01_Intake_Media › UP8 Specimen Photos + Vids › &lt;Rock ID&gt;</strong> (no Rock ID yet: <strong>_Videos (no Rock ID yet) › &lt;locality&gt;</strong>). Clips queue while you are offline and retry on their own. One-time setup: <code>apps-script/README.md</code>. Clips are capped at 150 MB; in-app recordings are compressed to about 10 MB for 30 s.</p>
+        <label for="driveUrl">Upload URL (your Apps Script web app)</label>
+        <input type="url" id="driveUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label for="driveToken">Upload token (only if you set UPLOAD_TOKEN in the script)</label>
+        <input type="password" id="driveToken" autocomplete="off">
+        <div style="margin:12px 0; display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="secondary" id="driveTest">Test connection</button>
+          <button type="button" id="driveKick">Upload queued videos now</button>
+        </div>
+        <div id="driveStatus" class="export-status" aria-live="polite"></div>
+        <div id="driveQueue" class="meta drive-queue"></div>
+      </div>
     </div>
     <footer>
       Part of the <a href="https://uniqueperspective8.com" target="_blank">Unique Perspective 8</a> ecosystem ·
@@ -405,6 +437,22 @@
         <button type="button" class="secondary" id="bgRetry" hidden>Try again</button>
         <button type="button" class="secondary" id="bgRevert" hidden>Revert to original</button>
         <button type="button" class="secondary" id="bgCancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="recModal" class="bg-modal" hidden role="dialog" aria-modal="true" aria-labelledby="recTitle">
+    <div class="bg-sheet">
+      <h3 id="recTitle">Record clip</h3>
+      <div class="meta" id="recSub">Rear camera · up to 30 s · compressed for upload</div>
+      <video id="recVideo" class="rec-video" muted playsinline></video>
+      <div class="photo-status" id="recStatus" aria-live="polite"></div>
+      <div class="bg-actions">
+        <button type="button" id="recStart" disabled>Start recording</button>
+        <button type="button" id="recStop" hidden>Stop</button>
+        <button type="button" id="recUse" hidden>Use clip</button>
+        <button type="button" class="secondary" id="recRetake" hidden>Retake</button>
+        <button type="button" class="secondary" id="recCancel">Cancel</button>
       </div>
     </div>
   </div>
@@ -490,6 +538,436 @@
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
+    }
+
+    // ---- Videos to Google Drive -------------------------------------------------
+    // The page holds no Google credential. Clips go to the user's own Apps Script web
+    // app (apps-script/Code.gs) in 2 MiB chunks; that script, running as the user,
+    // writes them to Drive. Queue state lives on each specimen record (videoDrive) so
+    // it survives reloads; the blob stays in IndexedDB until done (and after).
+    const DRIVE_CFG_KEY = 'up8_fieldforge_drive_video_cfg';
+    const DRIVE_MAX_BYTES = 150 * 1024 * 1024;
+    const DRIVE_CHUNK_BYTES = 2 * 1024 * 1024;     // multiple of 256 KiB (Drive requirement)
+    const DRIVE_REQ_TIMEOUT_MS = 90000;
+    const DRIVE_MAX_ATTEMPTS = 5;                  // non-network failures before "failed"
+    let driveRunning = false;
+    let driveTimer = null;
+    let driveBackoff = 0;
+
+    function driveCfg() {
+      try {
+        const c = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || {};
+        return { url: driveUrlOk(c.url) ? String(c.url).trim() : '', token: c.token || '' };
+      } catch { return { url: '', token: '' }; }
+    }
+    function driveUrlOk(v) {
+      try {
+        const u = new URL(String(v || '').trim());
+        if (u.protocol === 'https:') return true;
+        return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname.endsWith('.localhost'));
+      } catch { return false; }
+    }
+    function driveConfigured() { return !!driveCfg().url; }
+    function hasVideo(s) { return !!(s && (s.videoName || s.videoMime)); }
+    function driveStateKey(s) { return (s.videoDrive && s.videoDrive.status) || 'none'; }
+    function videoUploadStatusText(s) {
+      if (!hasVideo(s)) return '';
+      const st = driveStateKey(s);
+      return st === 'none' ? 'not-uploaded' : st;
+    }
+    function fmtMB(n) { return (n / 1048576).toFixed(n >= 10485760 ? 0 : 1); }
+
+    // Read-modify-write one specimen so concurrent exports/saves are not clobbered.
+    function driveUpdate(id, patch) {
+      const list = loadSpecimens();
+      const s = list.find(x => x.id === id);
+      if (!s) return null;
+      if (typeof patch === 'function') patch(s); else Object.assign(s, patch);
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) { console.warn('Drive state not saved', e); }
+      paintVideoDrive(s);
+      renderDriveQueue();
+      return s;
+    }
+
+    function driveVideoInner(s) {
+      const vd = s.videoDrive || {};
+      const id = esc(s.id);
+      switch (vd.status) {
+        case 'done': {
+          const url = safeUrl(s.videoUrl);
+          return `<span class="vd-state">✓ On Google Drive</span>${url ? ` <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open in Drive</a>` : ''}${vd.folder ? ` <small>in ${esc(vd.folder)}</small>` : ''}`;
+        }
+        case 'uploading': {
+          const total = vd.total || s.videoSize || 0;
+          const pct = total ? Math.min(100, Math.round(((vd.offset || 0) / total) * 100)) : 0;
+          return `<span class="vd-state">Uploading to Drive… ${pct}%</span> <small>${fmtMB(vd.offset || 0)} of ${fmtMB(total)} MB</small><progress max="100" value="${pct}"></progress>`;
+        }
+        case 'queued': {
+          const why = !driveConfigured() ? 'Drive upload is not set up (Export & Labels)'
+            : !navigator.onLine ? 'waiting for a connection' : (vd.error ? 'retrying: ' + vd.error : 'waiting to upload');
+          return `<span class="vd-state">Queued for Drive</span> <small>${esc(why)}</small>`;
+        }
+        case 'failed':
+          return `<span class="vd-state">Upload failed</span> <small>${esc(vd.error || 'unknown error')}</small> <button type="button" class="secondary vd-retry" data-vd-id="${id}">Retry</button>`;
+        case 'skipped':
+          return `<span class="vd-state">Not uploaded</span> <small>${esc(vd.error || 'too large for Drive upload')}</small>`;
+        default:
+          return `<span class="vd-state">Not on Drive yet</span> <button type="button" class="secondary vd-send" data-vd-id="${id}">Send video to Drive</button>`;
+      }
+    }
+    function paintVideoDrive(s) {
+      document.querySelectorAll('.vd[data-vd]').forEach(el => {
+        if (el.dataset.vd !== s.id) return;
+        el.className = 'vd vd-' + driveStateKey(s);
+        el.innerHTML = driveVideoInner(s);
+      });
+    }
+    function paintAllVideoDrive() { loadSpecimens().forEach(s => { if (hasVideo(s)) paintVideoDrive(s); }); renderDriveQueue(); }
+
+    function renderDriveQueue() {
+      const el = document.getElementById('driveQueue');
+      if (!el) return;
+      const list = loadSpecimens().filter(hasVideo);
+      const n = k => list.filter(s => driveStateKey(s) === k).length;
+      if (!list.length) { el.textContent = 'No videos recorded yet.'; return; }
+      const parts = [['uploading', 'uploading'], ['queued', 'queued'], ['failed', 'failed'], ['done', 'on Drive'], ['none', 'not sent'], ['skipped', 'too large']]
+        .map(([k, label]) => n(k) ? `${n(k)} ${label}` : '').filter(Boolean);
+      el.textContent = `Videos: ${parts.join(' · ')}.` + (navigator.onLine ? '' : ' (Offline: uploads resume when you reconnect.)');
+    }
+
+    function driveEnqueue(id) {
+      const s = driveUpdate(id, st => {
+        if (st.videoSize && st.videoSize > DRIVE_MAX_BYTES) {
+          st.videoDrive = { status: 'skipped', error: 'Larger than the 150 MB Drive upload limit; kept on this device only.' };
+        } else {
+          st.videoDrive = { status: 'queued', offset: 0, total: st.videoSize || 0, attempts: 0, restarts: 0, queuedAt: new Date().toISOString(), error: null };
+        }
+      });
+      if (s) driveKick();
+    }
+    function driveRetry(id) {
+      driveBackoff = 0;
+      driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { status: 'queued', error: null, attempts: 0 }); });
+      driveKick();
+    }
+
+    class DriveError extends Error { constructor(kind, msg) { super(msg); this.kind = kind; } }
+
+    async function driveCall(cfg, body) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), DRIVE_REQ_TIMEOUT_MS);
+      try {
+        let res;
+        try {
+          // text/plain keeps this a "simple" CORS request (no preflight), which Apps Script web apps require.
+          res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: cfg.token }, body)), signal: ctrl.signal });
+        } catch (e) { throw new DriveError('network', 'no connection to the upload service'); }
+        if (res.status >= 500) throw new DriveError('transient', 'upload service error (HTTP ' + res.status + ')');
+        let j;
+        try { j = await res.json(); }
+        catch (e) {
+          if (ctrl.signal.aborted) throw new DriveError('network', 'upload service timed out');
+          throw new DriveError('config', 'the upload URL did not answer like the FieldForge script. Check it is the web app /exec URL and access is set to "Anyone".');
+        }
+        if (!j || !j.ok) {
+          const code = (j && j.code) || 'server';
+          const kind = (code === 'expired') ? 'expired' : (code === 'drive' || code === 'server') ? 'transient' : 'fatal';
+          throw new DriveError(kind, (j && j.error) || 'upload refused');
+        }
+        return j;
+      } finally { clearTimeout(timer); }
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(blob);
+      });
+    }
+
+    // Returns 'done' | 'network' | 'failed' | 'retry' | 'gone'.
+    async function driveUploadOne(id) {
+      const cfg = driveCfg();
+      let s = loadSpecimens().find(x => x.id === id);
+      if (!s) return 'gone';
+      let blob = null;
+      try { blob = await getVideoBlob(id); } catch (e) { console.warn(e); }
+      if (!blob) {
+        driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { status: 'failed', error: 'the clip is no longer stored on this device' }); });
+        return 'failed';
+      }
+      if (blob.size > DRIVE_MAX_BYTES) {
+        driveUpdate(id, st => { st.videoDrive = { status: 'skipped', error: 'Larger than the 150 MB Drive upload limit; kept on this device only.' }; });
+        return 'failed';
+      }
+      driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { status: 'uploading', total: blob.size }); });
+      s = loadSpecimens().find(x => x.id === id);
+      let vd = Object.assign({}, s.videoDrive);
+      try {
+        const finish = (r) => {
+          const ok = driveUpdate(id, st => {
+            st.videoUrl = r.url || '';
+            st.videoDriveId = r.fileId || '';
+            st.videoDrive = { status: 'done', total: blob.size, offset: blob.size, doneAt: new Date().toISOString(), fileId: r.fileId || '', folder: r.folder || '', name: r.name || '' };
+          });
+          driveBackoff = 0;
+          return ok ? 'done' : 'gone';
+        };
+        let offset = vd.offset || 0;
+        if (!vd.uploadId) {
+          const r = await driveCall(cfg, { action: 'start', size: blob.size, mime: (blob.type || s.videoMime || 'video/mp4').split(';')[0], rockId: s.rockId || '', locality: s.locality || '', specimenId: s.id });
+          if (r.done) return finish(r);
+          vd.uploadId = r.uploadId; offset = 0;
+          if (!driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { uploadId: r.uploadId, offset: 0, folder: r.folder || '' }); })) return 'gone';
+        } else if (offset > 0) {
+          // Resuming after a reload / dropped connection: ask Drive how much it really has.
+          const r = await driveCall(cfg, { action: 'status', uploadId: vd.uploadId });
+          if (r.done) return finish(r);
+          offset = r.received || 0;
+        }
+        let stalls = 0;
+        while (offset < blob.size) {
+          const end = Math.min(offset + DRIVE_CHUNK_BYTES, blob.size);
+          const data = await blobToBase64(blob.slice(offset, end));
+          const r = await driveCall(cfg, { action: 'chunk', uploadId: vd.uploadId, offset, data });
+          if (r.done) return finish(r);
+          const next = r.received || 0;
+          stalls = next > offset ? 0 : stalls + 1;
+          if (stalls > 3) throw new DriveError('transient', 'upload is not making progress');
+          offset = next;
+          if (!driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { offset, error: null, attempts: 0 }); })) return 'gone';
+        }
+        const r = await driveCall(cfg, { action: 'status', uploadId: vd.uploadId });
+        if (r.done) return finish(r);
+        throw new DriveError('transient', 'Drive did not confirm the finished file');
+      } catch (err) {
+        const kind = err instanceof DriveError ? err.kind : 'transient';
+        const msg = err && err.message ? err.message : String(err);
+        if (kind === 'network') {
+          driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { status: 'queued', error: null }); });
+          return 'network';
+        }
+        if (kind === 'expired') {
+          let gave = false;
+          driveUpdate(id, st => {
+            const n = ((st.videoDrive && st.videoDrive.restarts) || 0) + 1;
+            if (n > 2) { gave = true; st.videoDrive = Object.assign({}, st.videoDrive, { status: 'failed', error: msg }); }
+            else st.videoDrive = Object.assign({}, st.videoDrive, { status: 'queued', uploadId: null, offset: 0, restarts: n, error: 'upload session expired, restarting' });
+          });
+          return gave ? 'failed' : 'retry';
+        }
+        if (kind === 'transient') {
+          let giveUp = false;
+          driveUpdate(id, st => {
+            const n = ((st.videoDrive && st.videoDrive.attempts) || 0) + 1;
+            if (n >= DRIVE_MAX_ATTEMPTS) { giveUp = true; st.videoDrive = Object.assign({}, st.videoDrive, { status: 'failed', attempts: n, error: msg }); }
+            else st.videoDrive = Object.assign({}, st.videoDrive, { status: 'queued', attempts: n, error: msg });
+          });
+          return giveUp ? 'failed' : 'network';
+        }
+        driveUpdate(id, st => { st.videoDrive = Object.assign({}, st.videoDrive, { status: 'failed', error: msg }); });
+        return 'failed';
+      }
+    }
+
+    function driveSchedule() {
+      clearTimeout(driveTimer);
+      driveBackoff = Math.min(driveBackoff ? driveBackoff * 2 : 15000, 300000);
+      driveTimer = setTimeout(driveKick, driveBackoff);
+    }
+
+    // Upload queued clips one at a time. Safe to call any time; it no-ops when
+    // offline, unconfigured or already running.
+    async function driveKick() {
+      if (driveRunning) return;
+      driveRunning = true;
+      clearTimeout(driveTimer);
+      try {
+        while (navigator.onLine && driveConfigured()) {
+          const next = loadSpecimens().find(s => s.videoDrive && (s.videoDrive.status === 'queued' || s.videoDrive.status === 'uploading'));
+          if (!next) { driveBackoff = 0; break; }
+          const r = await driveUploadOne(next.id);
+          if (r === 'network') { driveSchedule(); break; }
+        }
+      } finally { driveRunning = false; renderDriveQueue(); }
+    }
+
+    function refreshVideoHint() {
+      const el = document.getElementById('videoDriveHint');
+      if (!el) return;
+      if (!pendingVideoFile) { el.textContent = ''; return; }
+      if (pendingVideoFile.size > DRIVE_MAX_BYTES) el.textContent = `Over ${fmtMB(DRIVE_MAX_BYTES)} MB: this clip will stay on the device only (not uploaded to Drive).`;
+      else el.textContent = driveConfigured() ? 'Will upload to Google Drive after you save (queues if offline).' : 'Drive upload is off. Set it up in Export & Labels to send clips automatically.';
+    }
+
+    function setDriveStatus(text, kind) {
+      const el = document.getElementById('driveStatus');
+      el.textContent = text || '';
+      el.classList.toggle('ok', kind === 'ok');
+      el.classList.toggle('warn', kind === 'warn');
+    }
+
+    async function driveTestConnection() {
+      const cfg = driveCfg();
+      if (!cfg.url) { setDriveStatus('Paste your Apps Script web app URL first (it must start with https://).', 'warn'); return; }
+      setDriveStatus('Testing…');
+      try {
+        const u = cfg.url + (cfg.url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(cfg.token);
+        const res = await fetch(u);
+        const j = await res.json().catch(() => null);
+        if (!j || j.service !== 'fieldforge-video-upload') { setDriveStatus('Reached a page, but it is not the FieldForge upload script. Use the web app /exec URL and deploy with access "Anyone".', 'warn'); return; }
+        if (j.authorized === false) { setDriveStatus('Connected, but the upload token is wrong or missing.', 'warn'); return; }
+        setDriveStatus(j.rootFound ? `Connected ✓ Videos will go to “${j.rootName}” in your Drive.` : 'Connected ✓ The target folder will be created on the first upload.', 'ok');
+        driveKick();
+      } catch (e) { setDriveStatus('Could not reach the URL. Check it, and your connection.', 'warn'); }
+    }
+
+    function initDriveVideo() {
+      const url = document.getElementById('driveUrl');
+      const tok = document.getElementById('driveToken');
+      try {
+        const c = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || {};
+        url.value = c.url || ''; tok.value = c.token || '';
+      } catch (e) { /* ignore */ }
+      const save = () => {
+        const v = url.value.trim();
+        try { localStorage.setItem(DRIVE_CFG_KEY, JSON.stringify({ url: v, token: tok.value.trim() })); } catch (e) { /* ignore */ }
+        if (v && !driveUrlOk(v)) setDriveStatus('That does not look like a valid https:// URL.', 'warn');
+        else if (v) setDriveStatus('Saved. Press Test connection to check it.');
+        refreshVideoHint(); paintAllVideoDrive();
+        driveKick();
+      };
+      url.addEventListener('change', save);
+      tok.addEventListener('change', save);
+      document.getElementById('driveTest').addEventListener('click', driveTestConnection);
+      document.getElementById('driveKick').addEventListener('click', () => {
+        if (!driveConfigured()) { setDriveStatus('Set the upload URL first.', 'warn'); return; }
+        // Also queue clips that were saved before Drive upload was set up.
+        loadSpecimens().filter(s => hasVideo(s) && !s.videoDrive).forEach(s => driveEnqueue(s.id));
+        driveBackoff = 0; driveKick();
+        setDriveStatus(navigator.onLine ? 'Uploading queued videos…' : 'Offline: they will upload when you reconnect.', navigator.onLine ? 'ok' : 'warn');
+      });
+      document.getElementById('ledgerList').addEventListener('click', (e) => {
+        const send = e.target.closest('.vd-send');
+        const retry = e.target.closest('.vd-retry');
+        if (send) {
+          if (!driveConfigured()) {
+            document.querySelector('.tab[data-tab="export"]').click();
+            document.getElementById('driveCard').scrollIntoView({ block: 'start' });
+            setDriveStatus('Set up Drive upload here first (see apps-script/README.md), then send the video.', 'warn');
+            return;
+          }
+          driveEnqueue(send.dataset.vdId);
+        } else if (retry) driveRetry(retry.dataset.vdId);
+      });
+      window.addEventListener('online', () => { driveBackoff = 0; paintAllVideoDrive(); driveKick(); });
+      window.addEventListener('offline', paintAllVideoDrive);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') driveKick(); });
+      setInterval(driveKick, 60000);
+      renderDriveQueue(); refreshVideoHint();
+      setTimeout(driveKick, 1200);
+    }
+
+    // ---- In-app clip recorder (rear camera, compressed) --------------------------
+    // MediaRecorder with a capped bitrate (~2.5 Mbps video) doubles as compression:
+    // about 10 MB for 30 s, instead of 100+ MB from the camera app at 4K.
+    const REC_VIDEO_BPS = 2500000;
+    const REC_AUDIO_BPS = 96000;
+    const rec = { stream: null, mr: null, chunks: [], timer: null, startedAt: 0, blob: null, url: null, seconds: 0 };
+
+    function initRecorder() {
+      const $ = (id) => document.getElementById(id);
+      const modal = $('recModal'), video = $('recVideo');
+      const status = (t, warn) => { $('recStatus').textContent = t || ''; $('recStatus').classList.toggle('warn', !!warn); };
+      const show = (ids) => ['recStart', 'recStop', 'recUse', 'recRetake'].forEach(i => { $(i).hidden = !ids.includes(i); });
+      function stopStream() {
+        if (rec.stream) rec.stream.getTracks().forEach(t => t.stop());
+        rec.stream = null;
+      }
+      function cleanup() {
+        clearInterval(rec.timer);
+        if (rec.mr && rec.mr.state !== 'inactive') { rec.mr.onstop = null; try { rec.mr.stop(); } catch (e) { /* ignore */ } }
+        rec.mr = null; stopStream();
+        if (rec.url) { URL.revokeObjectURL(rec.url); rec.url = null; }
+        rec.blob = null; rec.chunks = [];
+        video.pause(); video.removeAttribute('src'); video.srcObject = null; video.controls = false;
+      }
+      function close() { cleanup(); modal.hidden = true; }
+      async function openCamera() {
+        cleanup();
+        show(['recStart']); $('recStart').disabled = true;
+        status('Starting camera…');
+        const base = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+        try {
+          try { rec.stream = await navigator.mediaDevices.getUserMedia({ video: base, audio: true }); }
+          catch (e) { rec.stream = await navigator.mediaDevices.getUserMedia({ video: base, audio: false }); }
+        } catch (e) {
+          status('Camera unavailable: ' + (e && e.message ? e.message : e) + '. Use “Choose file” / the camera app instead.', true);
+          return;
+        }
+        video.srcObject = rec.stream; video.muted = true; video.controls = false;
+        try { await video.play(); } catch (e) { /* autoplay quirks: preview still shows */ }
+        $('recStart').disabled = false;
+        status(`Ready · up to ${MAX_VIDEO_SECONDS} s`);
+      }
+      function pickMime() {
+        return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+          .find(t => MediaRecorder.isTypeSupported(t)) || '';
+      }
+      function tick() {
+        const sec = (Date.now() - rec.startedAt) / 1000;
+        const mm = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+        $('recStatus').innerHTML = `<span class="rec-dot">●</span> Recording ${mm(sec)} / ${mm(MAX_VIDEO_SECONDS)}`;
+        if (sec >= MAX_VIDEO_SECONDS) $('recStop').click();
+      }
+      $('recBtn').addEventListener('click', () => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+          alert('In-app recording is not supported in this browser. Use the camera app / file picker below it instead.');
+          return;
+        }
+        modal.hidden = false;
+        openCamera();
+      });
+      $('recStart').addEventListener('click', () => {
+        if (!rec.stream) return;
+        const mimeType = pickMime();
+        try {
+          rec.mr = new MediaRecorder(rec.stream, Object.assign(mimeType ? { mimeType } : {}, { videoBitsPerSecond: REC_VIDEO_BPS, audioBitsPerSecond: REC_AUDIO_BPS }));
+        } catch (e) { status('Recording failed to start: ' + (e && e.message ? e.message : e), true); return; }
+        rec.chunks = [];
+        rec.mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); };
+        rec.mr.onstop = () => {
+          clearInterval(rec.timer);
+          rec.seconds = Math.min(MAX_VIDEO_SECONDS, (Date.now() - rec.startedAt) / 1000);
+          rec.blob = new Blob(rec.chunks, { type: (rec.mr && rec.mr.mimeType) || mimeType || 'video/webm' });
+          stopStream();
+          video.srcObject = null;
+          rec.url = URL.createObjectURL(rec.blob);
+          video.src = rec.url; video.muted = false; video.controls = true;
+          show(['recUse', 'recRetake']);
+          status(`Recorded ${rec.seconds.toFixed(1)} s · ${fmtMB(rec.blob.size)} MB. Use it, or retake.`);
+        };
+        rec.mr.start(1000);
+        rec.startedAt = Date.now();
+        rec.timer = setInterval(tick, 200); tick();
+        show(['recStop']);
+      });
+      $('recStop').addEventListener('click', () => { if (rec.mr && rec.mr.state === 'recording') rec.mr.stop(); });
+      $('recRetake').addEventListener('click', openCamera);
+      $('recUse').addEventListener('click', () => {
+        if (!rec.blob || !rec.blob.size) return;
+        const type = (rec.blob.type || 'video/webm').split(';')[0];
+        const ext = type === 'video/mp4' ? 'mp4' : type === 'video/quicktime' ? 'mov' : 'webm';
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const file = new File([rec.blob], `clip-${stamp}.${ext}`, { type });
+        const secs = rec.seconds || 0.1;
+        document.getElementById('videoField').value = '';
+        close();
+        acceptVideoFile(file, secs);
+      });
+      $('recCancel').addEventListener('click', close);
     }
 
     // Photos: downscaled JPEGs kept in IndexedDB (localStorage is too small),
@@ -742,7 +1220,11 @@
         // 'white' / 'transparent' when the photo was run through background removal
         // (the exported/bundled photo is then the cut-out), otherwise 'no'.
         bgRemovedFront: s.bgFront || 'no',
-        bgRemovedBack: s.bgBack || 'no'
+        bgRemovedBack: s.bgBack || 'no',
+        // Drive video upload. The existing `videoUrl` column above now holds the
+        // Drive link once the upload is done; these two are appended at the end.
+        videoDriveId: s.videoDriveId || '',
+        videoUploadStatus: videoUploadStatusText(s)
       }));
     }
 
@@ -757,6 +1239,7 @@
       video.style.display = 'none';
       document.getElementById('videoMeta').textContent = '';
       document.getElementById('videoField').value = '';
+      refreshVideoHint();
     }
 
     async function renderLedger() {
@@ -785,7 +1268,8 @@
           </div>
           ${s.bundledAt ? `<br><small>Sent to Drive inbox ${esc(new Date(s.bundledAt).toLocaleString())}</small>` : ''}
           ${s.videoName || s.videoUrl ? `<br><small>Video: ${esc(s.videoName || 'clip')}${s.videoSize ? ' · ' + Math.round(s.videoSize / 1024) + ' KB' : ''}${s.videoMime ? ' · ' + esc(s.videoMime) : ''}</small>` : ''}
-          ${safeUrl(s.videoUrl) ? `<br><a href="${esc(safeUrl(s.videoUrl))}" target="_blank" rel="noopener noreferrer">Open video link</a>` : ''}
+          ${safeUrl(s.videoUrl) && !s.videoDrive ? `<br><a href="${esc(safeUrl(s.videoUrl))}" target="_blank" rel="noopener noreferrer">Open video link</a>` : ''}
+          ${hasVideo(s) ? `<div class="vd vd-${esc(driveStateKey(s))}" data-vd="${esc(s.id)}">${driveVideoInner(s)}</div>` : ''}
           <div class="ledger-video" data-vid="${esc(s.id)}"></div>
         </div>
       `).join('');
@@ -928,8 +1412,10 @@
       });
     }
 
-    document.getElementById('videoField').addEventListener('change', (e) => {
-      const file = e.target.files[0];
+    // Take a chosen/recorded clip as the pending video for this specimen.
+    // `knownDuration` (seconds) is passed for in-app recordings: MediaRecorder
+    // output (WebM) reports an infinite duration until it is fully scanned.
+    function acceptVideoFile(file, knownDuration, inputEl) {
       const meta = document.getElementById('videoMeta');
       const video = document.getElementById('previewVideo');
       if (pendingVideoUrl) {
@@ -938,35 +1424,53 @@
       }
       pendingVideoFile = null;
       if (!file) {
+        video.removeAttribute('src');
         video.style.display = 'none';
         meta.textContent = '';
+        refreshVideoHint();
         return;
       }
-      if (file.size > WARN_VIDEO_BYTES) {
+      if (!knownDuration && file.size > WARN_VIDEO_BYTES) {
         const mb = (file.size / (1024 * 1024)).toFixed(1);
         if (!confirm(`Video is ${mb} MB (over 50 MB). Large clips may fill device storage. Continue?`)) {
-          e.target.value = '';
+          if (inputEl) inputEl.value = '';
+          video.removeAttribute('src');
           video.style.display = 'none';
           meta.textContent = '';
+          refreshVideoHint();
           return;
         }
       }
       pendingVideoUrl = URL.createObjectURL(file);
       video.src = pendingVideoUrl;
       video.style.display = 'block';
-      meta.textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB · ${file.type || 'video'}`;
+      const base = `${file.name} · ${file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : (file.size / 1024).toFixed(0) + ' KB'} · ${(file.type || 'video').split(';')[0]}`;
+      meta.textContent = base;
+      if (knownDuration) {
+        pendingVideoFile = file;
+        meta.textContent = `${base} · ${knownDuration.toFixed(1)}s`;
+        refreshVideoHint();
+        return;
+      }
       const checkDuration = () => {
-        if (!isFinite(video.duration) || video.duration === Infinity) return;
+        if (!isFinite(video.duration) || video.duration === Infinity) {
+          // Can't read a length (some WebM files): accept rather than block the save.
+          pendingVideoFile = file;
+          refreshVideoHint();
+          return;
+        }
         if (video.duration > MAX_VIDEO_SECONDS) {
           alert(`Video is ${video.duration.toFixed(1)}s. Limit is ${MAX_VIDEO_SECONDS}s — choose a shorter clip.`);
           clearPendingVideo();
           return;
         }
         pendingVideoFile = file;
-        meta.textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB · ${file.type || 'video'} · ${video.duration.toFixed(1)}s`;
+        meta.textContent = `${base} · ${video.duration.toFixed(1)}s`;
+        refreshVideoHint();
       };
       video.onloadedmetadata = checkDuration;
-    });
+    }
+    document.getElementById('videoField').addEventListener('change', (e) => acceptVideoFile(e.target.files[0], 0, e.target));
 
     document.getElementById('gpsBtn').addEventListener('click', () => {
       if (navigator.geolocation) {
@@ -1089,6 +1593,10 @@
         videoMime: pendingVideoFile ? (pendingVideoFile.type || 'video/*') : null,
         videoSize: pendingVideoFile ? pendingVideoFile.size : null,
         videoUrl: null,
+        videoDriveId: null,
+        // Drive upload state: null until queued (see "Videos to Google Drive").
+        videoDrive: (pendingVideoFile && pendingVideoFile.size > DRIVE_MAX_BYTES)
+          ? { status: 'skipped', error: 'Larger than the 150 MB Drive upload limit; kept on this device only.' } : null,
         bundledAt: null,
         timestamp: new Date().toISOString()
       };
@@ -1118,6 +1626,10 @@
         return;
       }
       const savedLocality = data.locality;
+      const queueVideo = !!pendingVideoFile && !data.videoDrive;
+      const videoNote = !queueVideo ? '' : (driveConfigured()
+        ? ' Video queued for Google Drive.'
+        : ' Video kept on this device; set up Drive upload in Export & Labels to send it.');
       document.getElementById('specimenForm').reset();
       for (const cfg of PHOTO_SIDES) clearPhotoSlot(cfg.side);
       // Station B lives outside the form, so reset() does not clear it; clear it
@@ -1132,7 +1644,8 @@
       rememberLocality(savedLocality);
       renderLocalityRef();
       const photoCount = PHOTO_SIDES.filter(cfg => pendingPhotosWasSaved(data, cfg.side)).length;
-      showSaveStatus(`Saved ${data.rockId || data.locality} to the ledger with ${photoCount} of 2 photos.` + (photoCount < 2 ? ' Add the missing photo from the Ledger.' : ''));
+      showSaveStatus(`Saved ${data.rockId || data.locality} to the ledger with ${photoCount} of 2 photos.` + (photoCount < 2 ? ' Add the missing photo from the Ledger.' : '') + videoNote);
+      if (queueVideo && driveConfigured()) driveEnqueue(id);
       renderLedger();
     });
     function pendingPhotosWasSaved(data, side) {
@@ -1335,6 +1848,9 @@
       el.classList.toggle('ok', kind === 'ok');
       el.classList.toggle('warn', kind === 'warn');
     }
+
+    initDriveVideo();
+    initRecorder();
 
     // Ask the browser not to evict this site's stored specimens/photos.
     if (navigator.storage && navigator.storage.persist) {

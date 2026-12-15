@@ -37,8 +37,11 @@ For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL 
 - Records get `bgFront` / `bgBack` (`white`, `transparent` or empty). Exports append `bgRemovedFront` / `bgRemovedBack` (`white` / `transparent` / `no`) at the end, so existing Sheet columns don't shift. The Drive bundle is still `bundle/1` with `photos.rough` / `photos.slab`; a transparent cut-out arrives as a PNG data URL.
 
 ### Specimen video notes
-- Capture or upload via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
+- Record in-app or pick a file via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
 - Blob stored in IndexedDB (`up8_fieldforge_videos`) under the specimen `id`; ledger plays it locally and can show an optional external `videoUrl`.
+- **Record clip** button (Station A) films up to 30 s from the rear camera inside the app, re-encoded at about 2.5 Mbps (~10 MB per 30 s) so it uploads quickly. The file picker / camera app still works for longer or higher-quality clips.
+- **Videos to Google Drive** (Export tab): clips upload in the background to `01_Intake_Media › UP8 Specimen Photos + Vids › <Rock ID>` through a small Apps Script web app that runs as the user (no Google credential lives in the page). Chunked (2 MiB), resumable, retried, queued while offline, 150 MB cap per clip. One-time setup: [`apps-script/README.md`](apps-script/README.md).
+- Exports append `videoDriveId` and `videoUploadStatus` at the end; `videoUrl` holds the Drive link once uploaded. Add two header cells to the right of `bgRemovedBack` in the Sheet if you want these columns labelled.
 - Storage key: `up8_fieldforge_specimens_v3` (auto-migrates from `..._v2` and assigns missing ids).
 
 ### Dimensions in inches
