@@ -179,6 +179,21 @@
       margin-bottom: 10px;
     }
     .ledger-item:hover { border-color: var(--gold-dim); }
+    .ledger-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .ledger-actions button { padding: 8px 12px; font-size: 13px; }
+    .ledger-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    .ledger-toolbar button { padding: 10px 14px; font-size: 14px; }
+    .ledger-status { font-size: 13px; color: var(--text-muted); min-height: 1.2em; margin: 8px 0; }
+    .ledger-status.ok { color: var(--success); }
+    .ledger-status.warn { color: var(--warn); }
+    .edit-modal { position: fixed; inset: 0; z-index: 280; background: rgba(0,0,0,.78); display: flex; align-items: flex-end; justify-content: center; }
+    .edit-modal[hidden] { display: none; }
+    .edit-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 0 0; width: 100%; max-width: 640px; max-height: 94dvh; overflow-y: auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+    .edit-sheet h3 { margin: 0 0 4px; font-size: 17px; }
+    .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .edit-actions button { flex: 1 1 120px; }
+    .sheets-options { margin: 8px 0 4px; }
+    .sheets-options label { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--text); }
     .meta { font-size: 13px; color: var(--text-muted); }
     .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .photo-box { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; text-align: center; }
@@ -333,9 +348,15 @@
 
     <div id="ledger" class="panel">
       <h2>Master Specimen Ledger</h2>
-      <p class="meta">Front + back photos, weights, dimensions, tests, appraisals. Stored locally.</p>
+      <p class="meta">Front + back photos, weights, dimensions, tests, appraisals. Stored locally. Edit or delete one specimen at a time, or restore from a JSON export.</p>
+      <div class="ledger-toolbar">
+        <button type="button" class="secondary" id="importJsonLedger">Import JSON</button>
+        <button type="button" class="secondary" id="exportJsonLedger">Export JSON</button>
+      </div>
+      <div id="ledgerStatus" class="ledger-status" aria-live="polite"></div>
       <div id="ledgerList"></div>
       <input type="file" id="ledgerPhotoInput" accept="image/*" capture="environment" hidden>
+      <input type="file" id="importJsonInput" accept="application/json,.json" hidden>
       <button class="secondary" id="clearLedger" style="margin-top:12px;">Clear All (local)</button>
     </div>
 
@@ -356,13 +377,18 @@
     <div id="export" class="panel">
       <div class="card">
         <h2>Export, Sheets & Printable Labels</h2>
-        <p>Google Sheets webhook (paste Apps Script URL), JSON export, and printable drawer labels.</p>
+        <p>Google Sheets webhook (paste Apps Script URL), JSON export / import, and printable drawer labels.</p>
         <p class="meta">"Send photos to Drive inbox" packs every specimen not sent yet (data + front/back photos) into one file. Save it to <strong>01_Intake_Media › _Inbox</strong> in Google Drive; Fieldforge removes the backgrounds, files the JPGs under each Rock ID and logs the Field Intake row.</p>
         <label>Sheets Webhook URL</label>
         <input type="text" id="webhook" placeholder="https://script.google.com/macros/s/.../exec">
+        <div class="sheets-options">
+          <label class="test-item"><input type="checkbox" id="sheetsResendAll"> Resend all specimens, including ones already sent to Sheets</label>
+          <p class="meta">By default, Send to Sheets exports only specimens that have not been marked as sent. JSON import restores metadata from an export file; photos and videos stay on the device that captured them unless a Drive bundle includes photo data.</p>
+        </div>
         <div style="margin:12px 0; display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="exportDrive">Send photos to Drive inbox</button>
           <button type="button" class="secondary" id="exportJson">Export JSON</button>
+          <button type="button" class="secondary" id="importJson">Import JSON</button>
           <button type="button" class="secondary" id="exportSheets">Send to Sheets</button>
           <button type="button" class="secondary" id="printLabel">Print Label Preview</button>
         </div>
@@ -381,6 +407,62 @@
     <button type="submit" form="specimenForm">Save Specimen</button>
     <button type="button" class="secondary" id="analyzeBtn">Suggest an ID</button>
     <div class="save-status" id="saveStatus" aria-live="polite" style="flex-basis:100%; margin-top:0;"></div>
+  </div>
+
+  <div id="editModal" class="edit-modal" hidden role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <div class="edit-sheet">
+      <h3 id="editTitle">Edit specimen</h3>
+      <div class="meta" id="editSub"></div>
+      <form id="editForm">
+        <label for="editLocality">Locality / Site</label>
+        <select id="editLocality"></select>
+        <label for="editRockId">Rock ID (optional)</label>
+        <input type="text" id="editRockId" autocapitalize="characters" spellcheck="false">
+        <label for="editGps">GPS Coordinates</label>
+        <input type="text" id="editGps">
+        <div class="row">
+          <div>
+            <label for="editWeight">Weight (grams)</label>
+            <input type="number" id="editWeight" step="0.1" min="0">
+          </div>
+          <div>
+            <label for="editSize">Size L × W × H (inches)</label>
+            <input type="text" id="editSize">
+          </div>
+        </div>
+        <label>Diagnostic Tests</label>
+        <div class="tests">
+          <label class="test-item"><input type="checkbox" id="editMohs"> Mohs hardness</label>
+          <label class="test-item"><input type="checkbox" id="editSg"> Specific gravity</label>
+          <label class="test-item"><input type="checkbox" id="editStreak"> Streak</label>
+          <label class="test-item"><input type="checkbox" id="editAcid"> Acid reaction</label>
+          <label class="test-item"><input type="checkbox" id="editUv"> UV fluorescence</label>
+          <label class="test-item"><input type="checkbox" id="editMagnet"> Magnetic response</label>
+          <label class="test-item"><input type="checkbox" id="editCandling"> Candling / translucency</label>
+          <label class="test-item"><input type="checkbox" id="editSoundness"> Soundness / fracture</label>
+        </div>
+        <div class="row-3">
+          <div><label for="editMohsVal">Mohs value</label><input type="text" id="editMohsVal"></div>
+          <div><label for="editSgVal">SG value</label><input type="text" id="editSgVal"></div>
+          <div><label for="editStreakVal">Streak color</label><input type="text" id="editStreakVal"></div>
+        </div>
+        <label for="editTestNotes">Test notes / observations</label>
+        <textarea id="editTestNotes" rows="3"></textarea>
+        <label for="editDescription">Visual description / color / texture</label>
+        <textarea id="editDescription" rows="2"></textarea>
+        <label for="editCabNotes">Cabochon / Cut notes</label>
+        <textarea id="editCabNotes" rows="2"></textarea>
+        <label for="editMetrology">Metrology / dimensions after slab</label>
+        <input type="text" id="editMetrology">
+        <label for="editVideoUrl">Video link (optional)</label>
+        <input type="text" id="editVideoUrl" placeholder="https://...">
+        <div class="photo-status" id="editStatus" aria-live="polite"></div>
+        <div class="edit-actions">
+          <button type="submit">Save changes</button>
+          <button type="button" class="secondary" id="editCancel">Cancel</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div id="bgModal" class="bg-modal" hidden role="dialog" aria-modal="true" aria-labelledby="bgTitle">
@@ -742,8 +824,27 @@
         // 'white' / 'transparent' when the photo was run through background removal
         // (the exported/bundled photo is then the cut-out), otherwise 'no'.
         bgRemovedFront: s.bgFront || 'no',
-        bgRemovedBack: s.bgBack || 'no'
+        bgRemovedBack: s.bgBack || 'no',
+        sheetsSentAt: s.sheetsSentAt || ''
       }));
+    }
+
+    function downloadJsonExport() {
+      const data = JSON.stringify(exportPayload(loadSpecimens()), null, 2);
+      const blob = new Blob([data], {type: 'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'up8-fieldforge-specimens.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function setLedgerStatus(text, kind) {
+      const el = document.getElementById('ledgerStatus');
+      if (!el) return;
+      el.textContent = text || '';
+      el.classList.toggle('ok', kind === 'ok');
+      el.classList.toggle('warn', kind === 'warn');
     }
 
     function clearPendingVideo() {
@@ -784,9 +885,14 @@
             </div>`).join('')}
           </div>
           ${s.bundledAt ? `<br><small>Sent to Drive inbox ${esc(new Date(s.bundledAt).toLocaleString())}</small>` : ''}
+          ${s.sheetsSentAt ? `<br><small>Sent to Sheets ${esc(new Date(s.sheetsSentAt).toLocaleString())}</small>` : '<br><small>Not sent to Sheets yet</small>'}
           ${s.videoName || s.videoUrl ? `<br><small>Video: ${esc(s.videoName || 'clip')}${s.videoSize ? ' · ' + Math.round(s.videoSize / 1024) + ' KB' : ''}${s.videoMime ? ' · ' + esc(s.videoMime) : ''}</small>` : ''}
           ${safeUrl(s.videoUrl) ? `<br><a href="${esc(safeUrl(s.videoUrl))}" target="_blank" rel="noopener noreferrer">Open video link</a>` : ''}
           <div class="ledger-video" data-vid="${esc(s.id)}"></div>
+          <div class="ledger-actions">
+            <button type="button" class="secondary ledger-edit" data-id="${esc(s.id)}" ${s.id ? '' : 'disabled'}>Edit</button>
+            <button type="button" class="secondary ledger-delete" data-id="${esc(s.id)}" ${s.id ? '' : 'disabled'}>Delete</button>
+          </div>
         </div>
       `).join('');
 
@@ -1090,6 +1196,7 @@
         videoSize: pendingVideoFile ? pendingVideoFile.size : null,
         videoUrl: null,
         bundledAt: null,
+        sheetsSentAt: null,
         timestamp: new Date().toISOString()
       };
       data.ai = analyzeSpecimen(data);
@@ -1160,15 +1267,8 @@
       `;
     });
 
-    document.getElementById('exportJson').addEventListener('click', () => {
-      const data = JSON.stringify(exportPayload(loadSpecimens()), null, 2);
-      const blob = new Blob([data], {type: 'application/json'});
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'up8-fieldforge-specimens.json';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    });
+    document.getElementById('exportJson').addEventListener('click', downloadJsonExport);
+    document.getElementById('exportJsonLedger').addEventListener('click', downloadJsonExport);
 
     document.getElementById('exportDrive').addEventListener('click', async () => {
       const list = loadSpecimens();
@@ -1216,19 +1316,114 @@
       }
     });
 
-    document.getElementById('exportSheets').addEventListener('click', () => {
+    function sheetsCandidates(list, resendAll) {
+      return resendAll ? list.slice() : list.filter(s => !s.sheetsSentAt);
+    }
+
+    function markSheetsSent(ids) {
+      const now = new Date().toISOString();
+      const idSet = new Set(ids);
+      const list = loadSpecimens();
+      saveSpecimens(list.map(s => idSet.has(s.id) ? { ...s, sheetsSentAt: now } : s));
+      renderLedger();
+    }
+
+    function webhookLooksSafe(url) {
+      const safe = safeUrl(url);
+      return !!(safe && /^https:\/\//i.test(safe));
+    }
+
+    async function postSheetsCors(url, body) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        // text/plain keeps this a "simple" CORS request so Apps Script can
+        // answer without a preflight. The body is still JSON.
+        const res = await fetch(url, {
+          method: 'POST',
+          mode: 'cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body,
+          signal: ctrl.signal
+        });
+        const text = await res.text();
+        return { ok: res.ok, status: res.status, text };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function sheetsResponseFailed(text) {
+      if (!text) return false;
+      try {
+        const data = JSON.parse(text);
+        if (data && (data.ok === false || data.success === false || data.error)) return true;
+      } catch (e) { /* HTML success pages are common for Apps Script */ }
+      return /exception|error occurred|script function not found/i.test(text) && !/"ok"\s*:\s*true/i.test(text);
+    }
+
+    document.getElementById('exportSheets').addEventListener('click', async () => {
       const url = document.getElementById('webhook').value.trim();
       if (!url) { alert('Paste a Google Apps Script web app URL first'); return; }
-      if (!/^https:\/\//i.test(url)) { alert('The Apps Script web app URL must start with https://'); return; }
+      if (!webhookLooksSafe(url)) { alert('The Apps Script web app URL must be a valid https:// address.'); return; }
       const list = loadSpecimens();
       if (!list.length) { alert('No specimens to send'); return; }
-      fetch(url, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(exportPayload(list))
-      }).then(() => setExportStatus(`Request sent to the Sheets webhook at ${new Date().toLocaleTimeString()}. The browser can't confirm it arrived (no-cors), so check the Sheet. Sending again may add duplicate rows.`, 'warn'))
-        .catch(() => setExportStatus('Send failed: check the webhook URL, your connection and the Apps Script permissions.', 'warn'));
+      const resendAll = document.getElementById('sheetsResendAll').checked;
+      const pending = sheetsCandidates(list, resendAll);
+      if (!pending.length) {
+        setExportStatus('Every specimen is already marked as sent to Sheets. Tick "Resend all specimens" if you need to send them again.', 'warn');
+        return;
+      }
+      const body = JSON.stringify(exportPayload(pending));
+      const ids = pending.map(s => s.id).filter(Boolean);
+      setExportStatus(`Sending ${pending.length} specimen${pending.length === 1 ? '' : 's'} to Sheets…`);
+
+      try {
+        const cors = await postSheetsCors(url, body);
+        if (cors.ok && !sheetsResponseFailed(cors.text)) {
+          markSheetsSent(ids);
+          setExportStatus(`Confirmed: ${pending.length} specimen${pending.length === 1 ? '' : 's'} delivered to the Sheets webhook at ${new Date().toLocaleTimeString()}.`, 'ok');
+          return;
+        }
+        if (cors.status) {
+          setExportStatus(`Sheets webhook responded with HTTP ${cors.status}. Delivery was not confirmed, so these specimens were not marked as sent.`, 'warn');
+          return;
+        }
+      } catch (err) {
+        console.warn('Sheets CORS send failed, compatibility mode may be needed', err);
+      }
+
+      const retry = confirm(
+        'The browser could not read the Sheets webhook response, so delivery is unconfirmed. The first request may already have reached the Sheet.\n\n' +
+        'Send again in compatibility mode? Only continue if the Sheet does not already have these rows.'
+      );
+      if (!retry) {
+        setExportStatus('Send stopped after the unconfirmed CORS attempt. Check the Sheet before sending again, so rows are not duplicated.', 'warn');
+        return;
+      }
+
+      try {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body
+        });
+      } catch (err) {
+        setExportStatus('Send failed: check the webhook URL, your connection and the Apps Script permissions.', 'warn');
+        return;
+      }
+
+      const mark = confirm(
+        `Compatibility send finished at ${new Date().toLocaleTimeString()}. The browser cannot confirm the Sheet received the rows (no-cors).\n\n` +
+        'If you checked the Sheet and the rows are there, mark these specimens as sent?'
+      );
+      if (mark) {
+        markSheetsSent(ids);
+        setExportStatus(`Marked ${pending.length} specimen${pending.length === 1 ? '' : 's'} as sent after an unconfirmed compatibility send. Check the Sheet if anything looks missing.`, 'warn');
+      } else {
+        setExportStatus(`Request sent in compatibility mode at ${new Date().toLocaleTimeString()}. Delivery is unconfirmed (no-cors), so these specimens were not marked as sent. Check the Sheet before sending again.`, 'warn');
+      }
     });
 
     document.getElementById('printLabel').addEventListener('click', () => {
@@ -1379,8 +1574,9 @@
       if (rec) {
         if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; rec.bgFront = null; }
         else { rec.photoBack = true; rec.photoSlab = true; rec.bgBack = null; }
-        // Photos changed, so include this specimen in the next Drive bundle again.
+        // Photos changed, so include this specimen in the next Drive bundle and Sheets send again.
         rec.bundledAt = null;
+        rec.sheetsSentAt = null;
         saveSpecimens(list);
       }
       renderLedger();
@@ -1582,6 +1778,7 @@
         if (!r) return;
         r[flag] = mode;
         r.bundledAt = null;            // photo changed: include in the next Drive bundle again
+        r.sheetsSentAt = null;
         saveSpecimens(list);
       };
       openBgEditor({
@@ -1606,6 +1803,356 @@
           renderLedger();
         }
       });
+    });
+
+    // ---- Ledger: JSON import / restore, single edit, single delete ----------
+    const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
+    const IMPORT_MAX_SPECIMENS = 5000;
+    const IMPORT_MAX_STR = 8000;
+    const IMPORT_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
+
+    function clipStr(v, max) {
+      if (v == null) return '';
+      return String(v).slice(0, max == null ? IMPORT_MAX_STR : max);
+    }
+    function asFlag(v) {
+      return v === true || v === 'yes' || v === 'true' || v === 1 || v === '1';
+    }
+    function asBgMode(v) {
+      return (v === 'white' || v === 'transparent') ? v : null;
+    }
+    function safeImportedId(v) {
+      const id = clipStr(v, 80).trim();
+      return IMPORT_ID_RE.test(id) ? id : newSpecimenId();
+    }
+    function normalizeAi(ai) {
+      if (!ai || typeof ai !== 'object' || Array.isArray(ai)) return null;
+      const dispositionClass = ['throw', 'edu', 'jewelry', 'crush'].includes(ai.dispositionClass) ? ai.dispositionClass : 'edu';
+      return {
+        id: clipStr(ai.id, 200),
+        value: clipStr(ai.value, 200),
+        disposition: clipStr(ai.disposition, 200),
+        dispositionClass
+      };
+    }
+    function normalizeImportedSpecimen(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      const photoFront = asFlag(raw.photoFront != null ? raw.photoFront : raw.photoRough);
+      const photoBack = asFlag(raw.photoBack != null ? raw.photoBack : raw.photoSlab);
+      const rec = {
+        id: safeImportedId(raw.id),
+        locality: clipStr(raw.locality, 80),
+        rockId: clipStr(raw.rockId, 40).trim().toUpperCase(),
+        gps: clipStr(raw.gps, 80),
+        weight: clipStr(raw.weight, 40),
+        size: clipStr(raw.size, 80),
+        sizeUnit: (raw.sizeUnit === 'in' || raw.sizeUnit === 'cm' || raw.sizeUnit === 'mm') ? raw.sizeUnit : (detectLengthUnit(raw.size) || undefined),
+        testNotes: clipStr(raw.testNotes),
+        description: clipStr(raw.description),
+        mohs: asFlag(raw.mohs),
+        mohsVal: clipStr(raw.mohsVal, 40),
+        sg: asFlag(raw.sg),
+        sgVal: clipStr(raw.sgVal, 40),
+        streak: asFlag(raw.streak),
+        streakVal: clipStr(raw.streakVal, 80),
+        acid: asFlag(raw.acid),
+        uv: asFlag(raw.uv),
+        magnet: asFlag(raw.magnet),
+        candling: asFlag(raw.candling),
+        soundness: asFlag(raw.soundness),
+        cabNotes: clipStr(raw.cabNotes),
+        metrology: clipStr(raw.metrology),
+        photoFront,
+        photoBack,
+        photoRough: photoFront,
+        photoSlab: photoBack,
+        bgFront: asBgMode(raw.bgFront || raw.bgRemovedFront),
+        bgBack: asBgMode(raw.bgBack || raw.bgRemovedBack),
+        videoName: raw.videoName ? clipStr(raw.videoName, 200) : null,
+        videoMime: raw.videoMime ? clipStr(raw.videoMime, 80) : null,
+        videoSize: raw.videoSize != null && raw.videoSize !== '' && Number.isFinite(Number(raw.videoSize)) ? Number(raw.videoSize) : null,
+        videoUrl: safeUrl(raw.videoUrl) || null,
+        bundledAt: raw.bundledAt ? clipStr(raw.bundledAt, 40) : null,
+        sheetsSentAt: raw.sheetsSentAt ? clipStr(raw.sheetsSentAt, 40) : null,
+        timestamp: raw.timestamp ? clipStr(raw.timestamp, 40) : new Date().toISOString(),
+        ai: normalizeAi(raw.ai)
+      };
+      if (!rec.ai) rec.ai = analyzeSpecimen(rec);
+      return rec;
+    }
+    function parseImportPayload(text) {
+      let data;
+      try { data = JSON.parse(text); }
+      catch (e) { throw new Error('That file is not valid JSON.'); }
+      let list;
+      if (Array.isArray(data)) list = data;
+      else if (data && Array.isArray(data.specimens)) list = data.specimens;
+      else throw new Error('Expected a FieldForge JSON export: an array of specimens.');
+      if (!list.length) throw new Error('That file has no specimens.');
+      if (list.length > IMPORT_MAX_SPECIMENS) throw new Error('That file has too many specimens to import safely.');
+      const seen = new Set();
+      const out = [];
+      for (const item of list) {
+        const rec = normalizeImportedSpecimen(item);
+        if (!rec) throw new Error('One of the entries is not a specimen object.');
+        if (seen.has(rec.id)) rec.id = newSpecimenId();
+        seen.add(rec.id);
+        const photos = (item && item.photos && typeof item.photos === 'object') ? item.photos : null;
+        out.push({ rec, photos });
+      }
+      return out;
+    }
+    function dataUrlToBlob(dataUrl) {
+      const m = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!m) return null;
+      const bin = atob(m[2].replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: m[1] });
+    }
+    async function restoreImportedPhotos(id, photos) {
+      if (!photos) return;
+      const pairs = [
+        ['front', photos.front || photos.rough],
+        ['back', photos.back || photos.slab]
+      ];
+      for (const [side, dataUrl] of pairs) {
+        if (!dataUrl || typeof dataUrl !== 'string' || dataUrl.length > 6 * 1024 * 1024) continue;
+        try {
+          const blob = dataUrlToBlob(dataUrl);
+          if (blob) await putSidePhoto(id, side, blob);
+        } catch (e) { console.warn('Imported photo restore failed', e); }
+      }
+    }
+    async function deleteSpecimenMedia(id) {
+      if (!id) return;
+      for (const cfg of PHOTO_SIDES) {
+        try { await deleteSidePhoto(id, cfg.side); } catch (e) { console.warn(e); }
+      }
+      try { await deleteVideoBlob(id); } catch (e) { console.warn(e); }
+    }
+
+    async function applyImportedSpecimens(parsed, mode) {
+      const existing = loadSpecimens();
+      if (mode === 'replace') {
+        for (const s of existing) await deleteSpecimenMedia(s.id);
+        const next = parsed.map(p => p.rec);
+        if (!saveSpecimens(next)) return false;
+        for (const p of parsed) await restoreImportedPhotos(p.rec.id, p.photos);
+        return true;
+      }
+      const byId = new Map(existing.map(s => [s.id, s]));
+      for (const p of parsed) {
+        const prev = byId.get(p.rec.id);
+        if (prev) {
+          byId.set(p.rec.id, {
+            ...prev,
+            ...p.rec,
+            photoFront: prev.photoFront || p.rec.photoFront,
+            photoBack: prev.photoBack || p.rec.photoBack,
+            photoRough: prev.photoRough || p.rec.photoRough,
+            photoSlab: prev.photoSlab || p.rec.photoSlab,
+            bgFront: p.rec.bgFront || prev.bgFront,
+            bgBack: p.rec.bgBack || prev.bgBack,
+            videoName: prev.videoName || p.rec.videoName,
+            videoMime: prev.videoMime || p.rec.videoMime,
+            videoSize: prev.videoSize != null ? prev.videoSize : p.rec.videoSize
+          });
+        } else {
+          byId.set(p.rec.id, p.rec);
+        }
+      }
+      const next = [...byId.values()];
+      // Keep newest-first order used by Save: imported/updated first, then leftovers.
+      const importedIds = new Set(parsed.map(p => p.rec.id));
+      next.sort((a, b) => {
+        const ai = importedIds.has(a.id) ? 0 : 1;
+        const bi = importedIds.has(b.id) ? 0 : 1;
+        if (ai !== bi) return ai - bi;
+        return String(b.timestamp || '').localeCompare(String(a.timestamp || ''));
+      });
+      if (!saveSpecimens(next)) return false;
+      for (const p of parsed) await restoreImportedPhotos(p.rec.id, p.photos);
+      return true;
+    }
+
+    async function importJsonFromFile(file) {
+      if (!file) return;
+      if (file.size > IMPORT_MAX_BYTES) {
+        alert('That JSON file is too large to import safely.');
+        return;
+      }
+      let parsed;
+      try {
+        parsed = parseImportPayload(await file.text());
+      } catch (err) {
+        alert(err && err.message ? err.message : 'Could not read that JSON file.');
+        return;
+      }
+      const existing = loadSpecimens();
+      let mode = 'replace';
+      if (existing.length) {
+        const merge = confirm(
+          `Import ${parsed.length} specimen${parsed.length === 1 ? '' : 's'} from this file.\n\n` +
+          `This device already has ${existing.length} specimen${existing.length === 1 ? '' : 's'}.\n\n` +
+          'OK = Merge (keep existing specimens; matching IDs are updated from the file)\n' +
+          'Cancel = choose whether to replace everything instead'
+        );
+        if (merge) mode = 'merge';
+        else {
+          const replace = confirm(
+            `Replace ALL ${existing.length} local specimen${existing.length === 1 ? '' : 's'} with the ${parsed.length} from the file?\n\n` +
+            'This deletes the current ledger and its photos/videos on this device. This cannot be undone.'
+          );
+          if (!replace) {
+            setLedgerStatus('Import cancelled. Existing specimens were left unchanged.', 'warn');
+            setExportStatus('Import cancelled. Existing specimens were left unchanged.', 'warn');
+            return;
+          }
+          mode = 'replace';
+        }
+      } else if (!confirm(`Import ${parsed.length} specimen${parsed.length === 1 ? '' : 's'} into the empty ledger?`)) {
+        return;
+      }
+      const ok = await applyImportedSpecimens(parsed, mode);
+      if (!ok) return;
+      renderLedger();
+      const msg = mode === 'merge'
+        ? `Merged ${parsed.length} specimen${parsed.length === 1 ? '' : 's'} from JSON. Existing specimens were kept.`
+        : `Restored ${parsed.length} specimen${parsed.length === 1 ? '' : 's'} from JSON.`;
+      setLedgerStatus(msg, 'ok');
+      setExportStatus(msg, 'ok');
+    }
+
+    function openImportPicker() {
+      const input = document.getElementById('importJsonInput');
+      input.value = '';
+      input.click();
+    }
+    document.getElementById('importJson').addEventListener('click', openImportPicker);
+    document.getElementById('importJsonLedger').addEventListener('click', openImportPicker);
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      importJsonFromFile(file);
+    });
+
+    function fillEditLocalityOptions() {
+      const src = document.getElementById('locality');
+      const dest = document.getElementById('editLocality');
+      dest.innerHTML = [...src.options].map(o => `<option value="${esc(o.value)}">${esc(o.textContent)}</option>`).join('');
+    }
+    fillEditLocalityOptions();
+
+    let editingSpecimenId = null;
+    function closeEditModal() {
+      document.getElementById('editModal').hidden = true;
+      editingSpecimenId = null;
+    }
+    function openEditModal(id) {
+      const rec = loadSpecimens().find(s => s.id === id);
+      if (!rec) return;
+      editingSpecimenId = id;
+      document.getElementById('editSub').textContent = rec.rockId || rec.id;
+      document.getElementById('editLocality').value = rec.locality || 'PEN';
+      document.getElementById('editRockId').value = rec.rockId || '';
+      document.getElementById('editGps').value = rec.gps || '';
+      document.getElementById('editWeight').value = rec.weight || '';
+      document.getElementById('editSize').value = rec.size || '';
+      document.getElementById('editMohs').checked = !!rec.mohs;
+      document.getElementById('editSg').checked = !!rec.sg;
+      document.getElementById('editStreak').checked = !!rec.streak;
+      document.getElementById('editAcid').checked = !!rec.acid;
+      document.getElementById('editUv').checked = !!rec.uv;
+      document.getElementById('editMagnet').checked = !!rec.magnet;
+      document.getElementById('editCandling').checked = !!rec.candling;
+      document.getElementById('editSoundness').checked = !!rec.soundness;
+      document.getElementById('editMohsVal').value = rec.mohsVal || '';
+      document.getElementById('editSgVal').value = rec.sgVal || '';
+      document.getElementById('editStreakVal').value = rec.streakVal || '';
+      document.getElementById('editTestNotes').value = rec.testNotes || '';
+      document.getElementById('editDescription').value = rec.description || '';
+      document.getElementById('editCabNotes').value = rec.cabNotes || '';
+      document.getElementById('editMetrology').value = rec.metrology || '';
+      document.getElementById('editVideoUrl').value = rec.videoUrl || '';
+      document.getElementById('editStatus').textContent = '';
+      document.getElementById('editModal').hidden = false;
+      document.getElementById('editRockId').focus();
+    }
+    document.getElementById('editCancel').addEventListener('click', closeEditModal);
+    document.getElementById('editModal').addEventListener('click', (e) => {
+      if (e.target.id === 'editModal') closeEditModal();
+    });
+    document.getElementById('editForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = editingSpecimenId;
+      const status = document.getElementById('editStatus');
+      if (!id) return;
+      const rockId = (document.getElementById('editRockId').value || '').trim().toUpperCase();
+      if (rockId && !ROCK_ID_RE.test(rockId)) {
+        status.textContent = 'Rock ID should look like UP8-PEN-011 (UP8, locality code, number). Leave it blank to assign one later.';
+        status.classList.add('warn');
+        return;
+      }
+      const videoUrlRaw = document.getElementById('editVideoUrl').value.trim();
+      const videoUrl = videoUrlRaw ? safeUrl(videoUrlRaw) : '';
+      if (videoUrlRaw && !videoUrl) {
+        status.textContent = 'Video link must be an http(s) URL.';
+        status.classList.add('warn');
+        return;
+      }
+      const list = loadSpecimens();
+      const rec = list.find(s => s.id === id);
+      if (!rec) { closeEditModal(); return; }
+      rec.locality = document.getElementById('editLocality').value;
+      rec.rockId = rockId;
+      rec.gps = document.getElementById('editGps').value;
+      rec.weight = document.getElementById('editWeight').value;
+      rec.size = document.getElementById('editSize').value;
+      rec.sizeUnit = detectLengthUnit(rec.size) || rec.sizeUnit || 'in';
+      rec.mohs = document.getElementById('editMohs').checked;
+      rec.sg = document.getElementById('editSg').checked;
+      rec.streak = document.getElementById('editStreak').checked;
+      rec.acid = document.getElementById('editAcid').checked;
+      rec.uv = document.getElementById('editUv').checked;
+      rec.magnet = document.getElementById('editMagnet').checked;
+      rec.candling = document.getElementById('editCandling').checked;
+      rec.soundness = document.getElementById('editSoundness').checked;
+      rec.mohsVal = document.getElementById('editMohsVal').value;
+      rec.sgVal = document.getElementById('editSgVal').value;
+      rec.streakVal = document.getElementById('editStreakVal').value;
+      rec.testNotes = document.getElementById('editTestNotes').value;
+      rec.description = document.getElementById('editDescription').value;
+      rec.cabNotes = document.getElementById('editCabNotes').value;
+      rec.metrology = document.getElementById('editMetrology').value;
+      rec.videoUrl = videoUrl || null;
+      rec.ai = analyzeSpecimen(rec);
+      rec.updatedAt = new Date().toISOString();
+      rec.bundledAt = null;
+      rec.sheetsSentAt = null;
+      if (!saveSpecimens(list)) return;
+      closeEditModal();
+      renderLedger();
+      setLedgerStatus(`Updated ${rec.rockId || rec.locality || rec.id}.`, 'ok');
+    });
+
+    document.getElementById('ledgerList').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('.ledger-edit');
+      if (editBtn && !editBtn.disabled) {
+        openEditModal(editBtn.dataset.id);
+        return;
+      }
+      const delBtn = e.target.closest('.ledger-delete');
+      if (!delBtn || delBtn.disabled) return;
+      const id = delBtn.dataset.id;
+      const rec = loadSpecimens().find(s => s.id === id);
+      if (!rec) return;
+      const label = rec.rockId || rec.locality || rec.id;
+      if (!confirm(`Delete specimen ${label}? This removes it from this device, including its photos and video. This cannot be undone.`)) return;
+      const next = loadSpecimens().filter(s => s.id !== id);
+      if (!saveSpecimens(next)) return;
+      await deleteSpecimenMedia(id);
+      renderLedger();
+      setLedgerStatus(`Deleted ${label}.`, 'ok');
     });
 
     renderLedger();
