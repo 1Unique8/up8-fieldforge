@@ -8,9 +8,9 @@ Single-file progressive web app for field specimen intake, dual-station photogra
 - **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, front + back photo upload (each file is checked to be a readable image; saving without one asks for confirmation), optional field video (≤30s; stored in IndexedDB, not localStorage), weight (grams), size L×W×H in inches, visual description
 - **Station B — Workshop**: cabochon stencil / metrology notes, kerf guidance, dimensional tracking after slabbing
 - Diagnostic protocol: Mohs (with value), SG (with value), streak (with color), acid, UV, magnet, candling, soundness + notes
-- Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration
+- Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration. Each specimen can be edited or deleted on its own; JSON export can be imported with merge or replace
 - AI assistant / copilot (rules-based, extensible to external model): suggests possible ID, rough value range, disposition (throw it back / educational / jewelry-lapidary / crush-process), plus SG formula and kerf reminders
-- Export: JSON download, Google Sheets webhook (Apps Script), printable specimen drawer labels
+- Export: JSON download and restore, Google Sheets webhook (Apps Script) with unsynced-only send by default, printable specimen drawer labels
 - Branding and direct links to uniqueperspective8.com and the education hub
 - Mobile-first, offline-capable for Okanagan field use
 
@@ -19,12 +19,14 @@ Open `index.html` in a modern browser (or host on GitHub Pages / SiteGround / Ve
 
 All data stays local in the browser unless you export. Ideal for offline field work.
 
-For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL in the Export tab. Exports send string metadata only (photo yes/no flags; `videoName`, `videoMime`, `videoSize`, `videoUrl`) — video bytes stay in the browser IndexedDB keyed by specimen `id`.
+For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL in the Export tab. Exports send string metadata only (photo yes/no flags; `videoName`, `videoMime`, `videoSize`, `videoUrl`) — video bytes stay in the browser IndexedDB keyed by specimen `id`. **Send to Sheets** posts only specimens not yet marked as sent, unless **Resend all specimens** is ticked. The app tries a readable CORS request first and marks those IDs as sent only when the webhook response can be read. If the browser cannot confirm delivery, it warns, offers a `no-cors` compatibility send, and never claims the Sheet received the rows.
+
+JSON export writes `up8-fieldforge-specimens.json` (an array of specimen metadata). **Import JSON** accepts that file, or a Drive bundle with a `specimens` array. If the ledger already has specimens, you must choose **Merge** (keep existing rows; matching IDs are updated) or **Replace** (wipe the local ledger after a second confirmation). Import never silently overwrites the ledger.
 
 ### Photos and the Drive intake inbox
 - **Front and back photos** (these replace the old "rough" and "slab" slots) are re-encoded on the device to JPEG (max 2400 px) and kept in IndexedDB (`up8_fieldforge_photos`). New photos are written under both `<id>:front` / `<id>:back` and the legacy `<id>:rough` (front) / `<id>:slab` (back) keys, so older records and the Drive-bundle processor keep working. The ledger shows both thumbnails, and each ledger entry has an **Add / Replace front/back photo** button.
 - Drive bundles keep `schema: up8-fieldforge-bundle/1` and the `photos.rough` (front) / `photos.slab` (back) keys, plus a `photoSides: { rough: "front", slab: "back" }` label. Exports also add `photoFront` / `photoBack` yes/no flags next to `photoRough` / `photoSlab`.
-- Remembered on the device: last locality and the Sheets webhook URL. **Send to Sheets** reports "request sent, can't confirm" because a `no-cors` request hides the response.
+- Remembered on the device: last locality and the Sheets webhook URL. After a confirmed Sheets send, each specimen stores `sheetsSentAt` so the next default send skips it. Editing a specimen, or replacing its photo, clears that mark so the updated row can be sent again.
 - Optional **Rock ID** field (`UP8-<LOC>-NNN`); leave blank and the next free number for the locality is assigned when the bundle is processed.
 - **Send photos to Drive inbox** (Export tab) packs every specimen not yet sent into one `up8-intake-<time>.json` (`schema: up8-fieldforge-bundle/1`, photos as data URLs) and opens the share sheet (or downloads). Save it to Google Drive › `01_Intake_Media/_Inbox`.
 - A box-side job then removes backgrounds locally (no cloud AI), saves JPGs on brand black `#0B0D10`, files them under `UP8 Specimen Photos + Vids/<Rock_ID>/`, and logs a row in the **Field Intake** tab of the COMPLETE sheet. The app itself makes no network calls for this.
@@ -44,7 +46,7 @@ For Google Sheets sync: deploy an Apps Script web app and paste the webhook URL 
 ### Dimensions in inches
 - The Station A **Size L × W × H** field is in **inches**. New specimens are saved with `sizeUnit: "in"`. If the typed size names another unit (`cm`, `mm`), that unit is recorded instead.
 - Specimens saved before this change were entered under a "(cm)" label and have no `sizeUnit`. They are **not rewritten**. The Ledger and printed labels show them converted to inches with the original next to it, for example `2.05 × 1.5 × 0.83 in (saved as 5.2 × 3.8 × 2.1 cm)`. A unit written in the saved text (`mm`, `cm`, `in`) is honoured.
-- Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
+- Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. `sheetsSentAt` is appended after the background-removal columns. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
 - Station B workshop placeholders and the assistant's kerf reminder use inches. In exports, workshop text is converted only where a quantity names `mm` or `cm`.
 
 ## Integration with uniqueperspective8.com
