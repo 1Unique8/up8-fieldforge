@@ -494,6 +494,11 @@
   <script>
     const STORAGE_KEY = 'up8_fieldforge_specimens_v3';
     const LEGACY_STORAGE_KEY = 'up8_fieldforge_specimens_v2';
+    const LEDGER_MIGRATED_KEY = 'up8_fieldforge_ledger_idb_migrated';
+    const LEDGER_FALLBACK_KEY = 'up8_fieldforge_ledger_idb_fallback';
+    const LEDGER_DB = 'up8_fieldforge_ledger';
+    const LEDGER_STORE = 'specimens';
+    const LEDGER_RECORD_KEY = 'ledger';
     const VIDEO_DB = 'up8_fieldforge_videos';
     const VIDEO_STORE = 'videos';
     const MAX_VIDEO_SECONDS = 30;
@@ -682,24 +687,258 @@
       });
     }
 
+    function migrateSpecimenRecord(s) {
+      if (!s || typeof s !== 'object') return s;
+      if (!s.id) s.id = newSpecimenId();
+      if (s.videoName === undefined) s.videoName = null;
+      if (s.videoMime === undefined) s.videoMime = null;
+      if (s.videoSize === undefined) s.videoSize = null;
+      if (s.videoUrl === undefined) s.videoUrl = null;
+      return s;
+    }
+
+    function parseSpecimenList(raw) {
+      if (!raw) return [];
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return [];
+      return list.map(migrateSpecimenRecord);
+    }
+
     function migrateV2toV3() {
       if (localStorage.getItem(STORAGE_KEY)) return;
       const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!legacy) return;
       try {
-        const list = JSON.parse(legacy) || [];
-        const migrated = list.map(s => {
-          if (!s.id) s.id = newSpecimenId();
-          if (s.videoName === undefined) s.videoName = null;
-          if (s.videoMime === undefined) s.videoMime = null;
-          if (s.videoSize === undefined) s.videoSize = null;
-          if (s.videoUrl === undefined) s.videoUrl = null;
-          return s;
-        });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parseSpecimenList(legacy)));
       } catch (e) {
         console.warn('FieldForge v2→v3 migration failed', e);
       }
+    }
+
+    // Specimen ledger lives in IndexedDB so it is not capped by the ~5 MB
+    // localStorage limit. Photos and videos stay in their existing databases
+    // and keep the same keys. localStorage is only used as a fallback when
+    // IndexedDB cannot be opened.
+    let ledgerBackend = 'idb';
+    let ledgerInitPromise = null;
+    let ledgerMemory = null;
+    let ledgerWriteChain = Promise.resolve();
+
+    function indexedDbAvailable() {
+      try { return typeof indexedDB !== 'undefined' && !!indexedDB; }
+      catch (e) { return false; }
+    }
+
+    function openLedgerDb() {
+      return new Promise((resolve, reject) => {
+        if (!indexedDbAvailable()) {
+          reject(new Error('IndexedDB unavailable'));
+          return;
+        }
+        const req = indexedDB.open(LEDGER_DB, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(LEDGER_STORE)) db.createObjectStore(LEDGER_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('Could not open the specimen ledger database'));
+        req.onblocked = () => reject(new Error('Specimen ledger database is blocked'));
+      });
+    }
+
+    function idbGetLedger() {
+      return openLedgerDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(LEDGER_STORE, 'readonly');
+        const req = tx.objectStore(LEDGER_STORE).get(LEDGER_RECORD_KEY);
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    function idbPutLedger(list) {
+      return openLedgerDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(LEDGER_STORE, 'readwrite');
+        tx.objectStore(LEDGER_STORE).put(list, LEDGER_RECORD_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('Specimen ledger write was aborted'));
+      }));
+    }
+
+    function idbClearLedger() {
+      return openLedgerDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(LEDGER_STORE, 'readwrite');
+        tx.objectStore(LEDGER_STORE).delete(LEDGER_RECORD_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }));
+    }
+
+    function withLedgerWrite(fn) {
+      const run = ledgerWriteChain.then(fn, fn);
+      ledgerWriteChain = run.catch(() => {});
+      return run;
+    }
+
+    function readLocalStorageSpecimens() {
+      migrateV2toV3();
+      try { return parseSpecimenList(localStorage.getItem(STORAGE_KEY)); }
+      catch (e) {
+        console.warn('FieldForge localStorage ledger could not be read', e);
+        return [];
+      }
+    }
+
+    function writeLocalStorageSpecimens(list) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        return true;
+      } catch (err) {
+        console.warn('FieldForge save failed', err);
+        alert('Could not save to this device (storage may be full). Export your ledger as JSON, then clear old entries.');
+        return false;
+      }
+    }
+
+    function localStorageLedgerPresent() {
+      try {
+        return !!(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY));
+      } catch (e) { return false; }
+    }
+
+    function clearLegacyLocalStorageLedger() {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch (e) { /* ignore */ }
+    }
+
+    function ledgerMigrationDone() {
+      try { return localStorage.getItem(LEDGER_MIGRATED_KEY) === '1'; }
+      catch (e) { return false; }
+    }
+
+    function markLedgerMigrationDone() {
+      try { localStorage.setItem(LEDGER_MIGRATED_KEY, '1'); }
+      catch (e) { /* ignore */ }
+    }
+
+    function ledgerFallbackPending() {
+      try { return localStorage.getItem(LEDGER_FALLBACK_KEY) === '1'; }
+      catch (e) { return false; }
+    }
+
+    function markLedgerFallbackPending() {
+      try { localStorage.setItem(LEDGER_FALLBACK_KEY, '1'); }
+      catch (e) { /* ignore */ }
+    }
+
+    function clearLedgerFallbackPending() {
+      try { localStorage.removeItem(LEDGER_FALLBACK_KEY); }
+      catch (e) { /* ignore */ }
+    }
+
+    async function migrateLocalStorageLedgerToIdb() {
+      let idbList = [];
+      try {
+        idbList = await idbGetLedger();
+      } catch (e) {
+        console.warn('IndexedDB ledger unavailable, keeping localStorage fallback', e);
+        ledgerBackend = 'localStorage';
+        migrateV2toV3();
+        ledgerMemory = readLocalStorageSpecimens();
+        return;
+      }
+
+      let legacy = [];
+      let legacyReadable = true;
+      try {
+        if (localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY)) {
+          migrateV2toV3();
+          const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+          legacy = parseSpecimenList(raw);
+        }
+      } catch (e) {
+        legacyReadable = false;
+        console.warn('FieldForge localStorage ledger migration skipped: stored JSON could not be read', e);
+      }
+
+      const alreadyMigrated = ledgerMigrationDone();
+      try {
+        if (legacyReadable && ledgerFallbackPending() && legacy.length) {
+          // A previous IndexedDB write failed and the full ledger was kept in
+          // localStorage. Restore that snapshot before treating IndexedDB as current.
+          await idbPutLedger(legacy);
+          const verify = await idbGetLedger();
+          if (verify.length !== legacy.length) {
+            throw new Error('IndexedDB ledger fallback restore could not be verified');
+          }
+          idbList = verify;
+          clearLegacyLocalStorageLedger();
+          clearLedgerFallbackPending();
+          markLedgerMigrationDone();
+        } else if (alreadyMigrated) {
+          // IndexedDB is the source of truth after the first successful move.
+          // Leftover localStorage keys must not resurrect specimens the user deleted.
+          if (legacyReadable && localStorageLedgerPresent()) clearLegacyLocalStorageLedger();
+          clearLedgerFallbackPending();
+        } else if (idbList.length) {
+          // A previous attempt wrote IndexedDB but did not finish cleanup.
+          if (legacyReadable && legacy.length) {
+            const ids = new Set(idbList.map(s => s && s.id).filter(Boolean));
+            const missing = legacy.filter(s => s && s.id && !ids.has(s.id));
+            if (missing.length) {
+              idbList = idbList.concat(missing);
+              await idbPutLedger(idbList);
+            }
+          }
+          if (legacyReadable) clearLegacyLocalStorageLedger();
+          markLedgerMigrationDone();
+        } else if (legacyReadable && legacy.length) {
+          await idbPutLedger(legacy);
+          const verify = await idbGetLedger();
+          if (verify.length !== legacy.length) {
+            throw new Error('IndexedDB ledger migration could not be verified');
+          }
+          idbList = verify;
+          clearLegacyLocalStorageLedger();
+          markLedgerMigrationDone();
+        } else if (legacyReadable) {
+          markLedgerMigrationDone();
+        }
+      } catch (e) {
+        console.warn('FieldForge ledger migration to IndexedDB failed; keeping localStorage data', e);
+        ledgerBackend = 'localStorage';
+        migrateV2toV3();
+        ledgerMemory = readLocalStorageSpecimens();
+        return;
+      }
+
+      ledgerMemory = Array.isArray(idbList) ? idbList : [];
+    }
+
+    async function initLedgerStorage() {
+      if (!indexedDbAvailable()) {
+        ledgerBackend = 'localStorage';
+        migrateV2toV3();
+        ledgerMemory = readLocalStorageSpecimens();
+        return;
+      }
+      try {
+        await openLedgerDb();
+        ledgerBackend = 'idb';
+        await migrateLocalStorageLedgerToIdb();
+      } catch (e) {
+        console.warn('IndexedDB ledger unavailable, keeping localStorage fallback', e);
+        ledgerBackend = 'localStorage';
+        migrateV2toV3();
+        ledgerMemory = readLocalStorageSpecimens();
+      }
+    }
+
+    function ensureLedgerReady() {
+      if (!ledgerInitPromise) ledgerInitPromise = initLedgerStorage();
+      return ledgerInitPromise;
     }
 
     // ---- Dimensions in inches -------------------------------------------------
@@ -765,20 +1004,59 @@
       return t;
     }
 
-    function loadSpecimens() {
-      migrateV2toV3();
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
-      catch { return []; }
-    }
-    function saveSpecimens(list) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-        return true;
-      } catch (err) {
-        console.warn('FieldForge save failed', err);
-        alert('Could not save to this device (storage may be full). Export your ledger as JSON, then clear old entries.');
-        return false;
+    async function loadSpecimens() {
+      await ensureLedgerReady();
+      if (ledgerBackend === 'idb') {
+        try {
+          const list = await idbGetLedger();
+          ledgerMemory = list;
+          return list.slice();
+        } catch (e) {
+          console.warn('IndexedDB ledger read failed, using in-memory/localStorage fallback', e);
+          if (Array.isArray(ledgerMemory)) return ledgerMemory.slice();
+          ledgerBackend = 'localStorage';
+        }
       }
+      const list = readLocalStorageSpecimens();
+      ledgerMemory = list;
+      return list.slice();
+    }
+    async function saveSpecimens(list) {
+      await ensureLedgerReady();
+      const next = Array.isArray(list) ? list.slice() : [];
+      return withLedgerWrite(async () => {
+        if (ledgerBackend === 'idb') {
+          try {
+            await idbPutLedger(next);
+            ledgerMemory = next;
+            clearLegacyLocalStorageLedger();
+            clearLedgerFallbackPending();
+            return true;
+          } catch (err) {
+            console.warn('IndexedDB ledger save failed, falling back to localStorage', err);
+          }
+        }
+        const ok = writeLocalStorageSpecimens(next);
+        if (ok) {
+          ledgerMemory = next;
+          ledgerBackend = 'localStorage';
+          markLedgerFallbackPending();
+        }
+        return ok;
+      });
+    }
+    async function clearSpecimenLedger() {
+      await ensureLedgerReady();
+      return withLedgerWrite(async () => {
+        ledgerMemory = [];
+        if (ledgerBackend === 'idb') {
+          try { await idbClearLedger(); }
+          catch (e) { console.warn('IndexedDB ledger clear failed', e); }
+        }
+        clearLegacyLocalStorageLedger();
+        clearLedgerFallbackPending();
+        markLedgerMigrationDone();
+      });
     }
 
     function exportPayload(list) {
@@ -829,8 +1107,8 @@
       }));
     }
 
-    function downloadJsonExport() {
-      const data = JSON.stringify(exportPayload(loadSpecimens()), null, 2);
+    async function downloadJsonExport() {
+      const data = JSON.stringify(exportPayload(await loadSpecimens()), null, 2);
       const blob = new Blob([data], {type: 'application/json'});
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -861,7 +1139,7 @@
     }
 
     async function renderLedger() {
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       const container = document.getElementById('ledgerList');
       ledgerVideoUrls.forEach(u => URL.revokeObjectURL(u));
       ledgerVideoUrls = [];
@@ -1217,9 +1495,9 @@
         showSaveStatus('Could not store video on this device: ' + (err && err.message ? err.message : err), true);
         return;
       }
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       list.unshift(data);
-      if (!saveSpecimens(list)) {
+      if (!(await saveSpecimens(list))) {
         for (const cfg of PHOTO_SIDES) await deleteSidePhoto(id, cfg.side);
         if (pendingVideoFile) { try { await deleteVideoBlob(id); } catch (err) { console.warn(err); } }
         return;
@@ -1267,11 +1545,11 @@
       `;
     });
 
-    document.getElementById('exportJson').addEventListener('click', downloadJsonExport);
-    document.getElementById('exportJsonLedger').addEventListener('click', downloadJsonExport);
+    document.getElementById('exportJson').addEventListener('click', () => { downloadJsonExport(); });
+    document.getElementById('exportJsonLedger').addEventListener('click', () => { downloadJsonExport(); });
 
     document.getElementById('exportDrive').addEventListener('click', async () => {
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       const pending = list.filter(s => !s.bundledAt);
       if (!pending.length) { alert('Every specimen has already been sent.'); return; }
       const payload = exportPayload(pending);
@@ -1311,7 +1589,7 @@
       if (delivered) {
         const now = new Date().toISOString();
         const ids = new Set(pending.map(s => s.id));
-        saveSpecimens(list.map(s => ids.has(s.id) ? { ...s, bundledAt: now } : s));
+        await saveSpecimens(list.map(s => ids.has(s.id) ? { ...s, bundledAt: now } : s));
         renderLedger();
       }
     });
@@ -1320,11 +1598,11 @@
       return resendAll ? list.slice() : list.filter(s => !s.sheetsSentAt);
     }
 
-    function markSheetsSent(ids) {
+    async function markSheetsSent(ids) {
       const now = new Date().toISOString();
       const idSet = new Set(ids);
-      const list = loadSpecimens();
-      saveSpecimens(list.map(s => idSet.has(s.id) ? { ...s, sheetsSentAt: now } : s));
+      const list = await loadSpecimens();
+      await saveSpecimens(list.map(s => idSet.has(s.id) ? { ...s, sheetsSentAt: now } : s));
       renderLedger();
     }
 
@@ -1366,7 +1644,7 @@
       const url = document.getElementById('webhook').value.trim();
       if (!url) { alert('Paste a Google Apps Script web app URL first'); return; }
       if (!webhookLooksSafe(url)) { alert('The Apps Script web app URL must be a valid https:// address.'); return; }
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       if (!list.length) { alert('No specimens to send'); return; }
       const resendAll = document.getElementById('sheetsResendAll').checked;
       const pending = sheetsCandidates(list, resendAll);
@@ -1381,7 +1659,7 @@
       try {
         const cors = await postSheetsCors(url, body);
         if (cors.ok && !sheetsResponseFailed(cors.text)) {
-          markSheetsSent(ids);
+          await markSheetsSent(ids);
           setExportStatus(`Confirmed: ${pending.length} specimen${pending.length === 1 ? '' : 's'} delivered to the Sheets webhook at ${new Date().toLocaleTimeString()}.`, 'ok');
           return;
         }
@@ -1419,15 +1697,15 @@
         'If you checked the Sheet and the rows are there, mark these specimens as sent?'
       );
       if (mark) {
-        markSheetsSent(ids);
+        await markSheetsSent(ids);
         setExportStatus(`Marked ${pending.length} specimen${pending.length === 1 ? '' : 's'} as sent after an unconfirmed compatibility send. Check the Sheet if anything looks missing.`, 'warn');
       } else {
         setExportStatus(`Request sent in compatibility mode at ${new Date().toLocaleTimeString()}. Delivery is unconfirmed (no-cors), so these specimens were not marked as sent. Check the Sheet before sending again.`, 'warn');
       }
     });
 
-    document.getElementById('printLabel').addEventListener('click', () => {
-      const list = loadSpecimens();
+    document.getElementById('printLabel').addEventListener('click', async () => {
+      const list = await loadSpecimens();
       if (!list.length) { alert('No specimens'); return; }
       const s = list[0];
       const preview = document.getElementById('labelPreview');
@@ -1457,8 +1735,7 @@
 
     document.getElementById('clearLedger').addEventListener('click', async () => {
       if (confirm('Clear all local specimens? This cannot be undone.')) {
-        localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem(LEGACY_STORAGE_KEY);
+        try { await clearSpecimenLedger(); } catch (e) { console.warn(e); }
         try { await clearAllVideoBlobs(); } catch (e) { console.warn(e); }
         try { await clearPhotos(); } catch (e) { console.warn(e); }
         renderLedger();
@@ -1569,7 +1846,7 @@
         alert('Could not store the photo on this device: ' + (err && err.message ? err.message : err));
         return;
       }
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       const rec = list.find(s => s.id === target.id);
       if (rec) {
         if (cfg.side === 'front') { rec.photoFront = true; rec.photoRough = true; rec.bgFront = null; }
@@ -1577,7 +1854,7 @@
         // Photos changed, so include this specimen in the next Drive bundle and Sheets send again.
         rec.bundledAt = null;
         rec.sheetsSentAt = null;
-        saveSpecimens(list);
+        await saveSpecimens(list);
       }
       renderLedger();
     });
@@ -1764,22 +2041,22 @@
     }
 
     // Ledger (already-saved specimens)
-    bgEl('ledgerList').addEventListener('click', (e) => {
+    bgEl('ledgerList').addEventListener('click', async (e) => {
       const btn = e.target.closest('.bg-edit');
       if (!btn) return;
       const id = btn.dataset.photoId, side = btn.dataset.side;
       const cfg = PHOTO_SIDES.find(p => p.side === side);
-      const rec = loadSpecimens().find(s => s.id === id);
+      const rec = (await loadSpecimens()).find(s => s.id === id);
       if (!cfg || !rec) return;
       const flag = side === 'front' ? 'bgFront' : 'bgBack';
-      const updateRec = (mode) => {
-        const list = loadSpecimens();
+      const updateRec = async (mode) => {
+        const list = await loadSpecimens();
         const r = list.find(s => s.id === id);
         if (!r) return;
         r[flag] = mode;
         r.bundledAt = null;            // photo changed: include in the next Drive bundle again
         r.sheetsSentAt = null;
-        saveSpecimens(list);
+        await saveSpecimens(list);
       };
       openBgEditor({
         title: `Remove background · ${cfg.label}`,
@@ -1793,13 +2070,13 @@
             if (current) await putOriginalPhoto(id, side, current);
           }
           await putSidePhoto(id, side, blob);
-          updateRec(mode);
+          await updateRec(mode);
           renderLedger();
         },
         onRevert: async () => {
           const orig = await getOriginalPhoto(id, side);
           if (orig) { await putSidePhoto(id, side, orig); await deleteOriginalPhoto(id, side); }
-          updateRec(null);
+          await updateRec(null);
           renderLedger();
         }
       });
@@ -1933,11 +2210,11 @@
     }
 
     async function applyImportedSpecimens(parsed, mode) {
-      const existing = loadSpecimens();
+      const existing = await loadSpecimens();
       if (mode === 'replace') {
         for (const s of existing) await deleteSpecimenMedia(s.id);
         const next = parsed.map(p => p.rec);
-        if (!saveSpecimens(next)) return false;
+        if (!(await saveSpecimens(next))) return false;
         for (const p of parsed) await restoreImportedPhotos(p.rec.id, p.photos);
         return true;
       }
@@ -1971,7 +2248,7 @@
         if (ai !== bi) return ai - bi;
         return String(b.timestamp || '').localeCompare(String(a.timestamp || ''));
       });
-      if (!saveSpecimens(next)) return false;
+      if (!(await saveSpecimens(next))) return false;
       for (const p of parsed) await restoreImportedPhotos(p.rec.id, p.photos);
       return true;
     }
@@ -1989,7 +2266,7 @@
         alert(err && err.message ? err.message : 'Could not read that JSON file.');
         return;
       }
-      const existing = loadSpecimens();
+      const existing = await loadSpecimens();
       let mode = 'replace';
       if (existing.length) {
         const merge = confirm(
@@ -2048,8 +2325,8 @@
       document.getElementById('editModal').hidden = true;
       editingSpecimenId = null;
     }
-    function openEditModal(id) {
-      const rec = loadSpecimens().find(s => s.id === id);
+    async function openEditModal(id) {
+      const rec = (await loadSpecimens()).find(s => s.id === id);
       if (!rec) return;
       editingSpecimenId = id;
       document.getElementById('editSub').textContent = rec.rockId || rec.id;
@@ -2082,7 +2359,7 @@
     document.getElementById('editModal').addEventListener('click', (e) => {
       if (e.target.id === 'editModal') closeEditModal();
     });
-    document.getElementById('editForm').addEventListener('submit', (e) => {
+    document.getElementById('editForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = editingSpecimenId;
       const status = document.getElementById('editStatus');
@@ -2100,7 +2377,7 @@
         status.classList.add('warn');
         return;
       }
-      const list = loadSpecimens();
+      const list = await loadSpecimens();
       const rec = list.find(s => s.id === id);
       if (!rec) { closeEditModal(); return; }
       rec.locality = document.getElementById('editLocality').value;
@@ -2129,7 +2406,7 @@
       rec.updatedAt = new Date().toISOString();
       rec.bundledAt = null;
       rec.sheetsSentAt = null;
-      if (!saveSpecimens(list)) return;
+      if (!(await saveSpecimens(list))) return;
       closeEditModal();
       renderLedger();
       setLedgerStatus(`Updated ${rec.rockId || rec.locality || rec.id}.`, 'ok');
@@ -2138,24 +2415,27 @@
     document.getElementById('ledgerList').addEventListener('click', async (e) => {
       const editBtn = e.target.closest('.ledger-edit');
       if (editBtn && !editBtn.disabled) {
-        openEditModal(editBtn.dataset.id);
+        await openEditModal(editBtn.dataset.id);
         return;
       }
       const delBtn = e.target.closest('.ledger-delete');
       if (!delBtn || delBtn.disabled) return;
       const id = delBtn.dataset.id;
-      const rec = loadSpecimens().find(s => s.id === id);
+      const rec = (await loadSpecimens()).find(s => s.id === id);
       if (!rec) return;
       const label = rec.rockId || rec.locality || rec.id;
       if (!confirm(`Delete specimen ${label}? This removes it from this device, including its photos and video. This cannot be undone.`)) return;
-      const next = loadSpecimens().filter(s => s.id !== id);
-      if (!saveSpecimens(next)) return;
+      const next = (await loadSpecimens()).filter(s => s.id !== id);
+      if (!(await saveSpecimens(next))) return;
       await deleteSpecimenMedia(id);
       renderLedger();
       setLedgerStatus(`Deleted ${label}.`, 'ok');
     });
 
-    renderLedger();
+    ensureLedgerReady().then(() => renderLedger()).catch(err => {
+      console.warn('Ledger startup failed', err);
+      renderLedger();
+    });
   </script>
 <script>
   if ("serviceWorker" in navigator) {
