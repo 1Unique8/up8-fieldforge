@@ -8,7 +8,7 @@ Single-file progressive web app for field specimen intake, dual-station photogra
 - **Station A — Field Mobile**: locality selector (PEN, PRI, OLI, SUM, SIM/TUL, OKAN, YEL, HED, custom), GPS capture, front + back photo upload (each file is checked to be a readable image; saving without one asks for confirmation), optional field video (≤30s; stored in IndexedDB, not localStorage), weight (grams), size L×W×H in inches, visual description
 - **Station B — Workshop**: cabochon stencil / metrology notes, kerf guidance, dimensional tracking after slabbing
 - Diagnostic protocol: Mohs (with value), SG (with value), streak (with color), acid, UV, magnet, candling, soundness + notes
-- Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, localStorage (v3) + IndexedDB video blobs, and v2→v3 migration. Each specimen can be edited or deleted on its own; JSON export can be imported with merge or replace
+- Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, IndexedDB specimen records (migrated from localStorage v3/v2) + IndexedDB photo/video blobs. Each specimen can be edited or deleted on its own; JSON export can be imported with merge or replace
 - AI assistant / copilot (rules-based, extensible to external model): suggests possible ID, rough value range, disposition (throw it back / educational / jewelry-lapidary / crush-process), plus SG formula and kerf reminders
 - Export: JSON download and restore, Google Sheets webhook (Apps Script) with unsynced-only send by default, printable specimen drawer labels
 - Branding and direct links to uniqueperspective8.com and the education hub
@@ -41,7 +41,7 @@ JSON export writes `up8-fieldforge-specimens.json` (an array of specimen metadat
 ### Specimen video notes
 - Capture or upload via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
 - Blob stored in IndexedDB (`up8_fieldforge_videos`) under the specimen `id`; ledger plays it locally and can show an optional external `videoUrl`.
-- Storage key: `up8_fieldforge_specimens_v3` (auto-migrates from `..._v2` and assigns missing ids).
+- Specimen ledger: IndexedDB database `up8_fieldforge_ledger`, object store `specimens`. On startup, any leftover `up8_fieldforge_specimens_v3` / `..._v2` records in `localStorage` are copied into IndexedDB once, then the old keys are removed. If IndexedDB is unavailable, the app keeps using `localStorage`.
 
 ### Dimensions in inches
 - The Station A **Size L × W × H** field is in **inches**. New specimens are saved with `sizeUnit: "in"`. If the typed size names another unit (`cm`, `mm`), that unit is recorded instead.
