@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Syntax checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check service worker syntax
+        run: node --check sw.js
+
+      - name: Check inline script syntax in index.html
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const { spawnSync } = require('child_process');
+          const os = require('os');
+          const path = require('path');
+
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scriptTag = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fieldforge-inline-'));
+          let match;
+          let index = 0;
+          let failed = false;
+
+          while ((match = scriptTag.exec(html)) !== null) {
+            const attrs = match[1] || '';
+            if (/\bsrc\s*=/i.test(attrs)) continue;
+            index += 1;
+            const file = path.join(tmpDir, `inline-${index}.js`);
+            fs.writeFileSync(file, match[2]);
+            const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+            if (result.status !== 0) {
+              failed = true;
+              process.stderr.write(`Inline script ${index} failed node --check:\n`);
+              process.stderr.write(result.stderr || result.stdout || '');
+            } else {
+              process.stdout.write(`Inline script ${index}: syntax OK\n`);
+            }
+          }
+
+          if (index === 0) {
+            process.stderr.write('No inline <script> blocks found in index.html\n');
+            process.exit(1);
+          }
+
+          process.exit(failed ? 1 : 0);
+          NODE
