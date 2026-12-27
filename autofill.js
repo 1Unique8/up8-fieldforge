@@ -22,8 +22,9 @@
     { side: 'front', input: 'photoFront', preview: 'previewFront' },
     { side: 'back', input: 'photoBack', preview: 'previewBack' }
   ];
-  var COORD_RE = /-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?\s*[,;/ ]\s*-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?/gi;
-  var DMS_RE = /\d{1,3}\s*°\s*\d{1,2}\s*['′]\s*(\d{1,2}(\.\d+)?\s*["″])?\s*[NSEW]/gi;
+  // Linear-time matchers: at most one space at each gap (see scrubCoords).
+  var COORD_RE = /-?\d{1,3}\.\d{3,}(?: ?°)?(?: ?[NSEW])?(?: ?[,;/] ?| )-?\d{1,3}\.\d{3,}(?: ?°)?(?: ?[NSEW])?/gi;
+  var DMS_RE = /\d{1,3} ?° ?\d{1,2} ?['′](?: ?\d{1,2}(?:\.\d+)? ?["″])? ?[NSEW]/gi;
 
   var form = document.getElementById('specimenForm');
   var photos = form && form.querySelector('.photos');
@@ -44,8 +45,15 @@
     return s;
   }
 
+  // Bounds the text before matching and collapses whitespace, so the linear-time
+  // matchers above see at most one space between coordinate parts.
   function scrubCoords(value, max) {
-    return asText(value, max).replace(COORD_RE, '[coordinates removed]').replace(DMS_RE, '[coordinates removed]');
+    var maxLen = max || 600;
+    var bounded = String(value == null ? '' : value).slice(0, maxLen * 2).replace(/\s+/g, ' ').trim();
+    return bounded
+      .replace(COORD_RE, '[coordinates removed]')
+      .replace(DMS_RE, '[coordinates removed]')
+      .slice(0, maxLen);
   }
 
   function safeConfidence(value) {
