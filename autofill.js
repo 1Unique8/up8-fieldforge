@@ -22,8 +22,6 @@
     { side: 'front', input: 'photoFront', preview: 'previewFront' },
     { side: 'back', input: 'photoBack', preview: 'previewBack' }
   ];
-  var COORD_RE = /-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?\s*[,;/ ]\s*-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?/gi;
-  var DMS_RE = /\d{1,3}\s*°\s*\d{1,2}\s*['′]\s*(\d{1,2}(\.\d+)?\s*["″])?\s*[NSEW]/gi;
 
   var form = document.getElementById('specimenForm');
   var photos = form && form.querySelector('.photos');
@@ -44,8 +42,190 @@
     return s;
   }
 
+  // Linear-time coordinate scrubber (Vercel finding: coordinate scrubber CPU exhaustion).
+  // Replaces decimal-degree pairs and DMS coordinates with "[coordinates removed]".
+  // Every step moves forward, so the running time is linear in the input length.
+
+  const REMOVED = '[coordinates removed]';
+  // Input is already bounded and whitespace-collapsed by asText().
+
+  const isDigit = (c) => c >= '0' && c <= '9';
+  const isSpace = (c) => c !== undefined && /\s/.test(c);
+  const isDir = (c) => c !== undefined && 'NSEWnsew'.includes(c);
+  const isQuote = (c) => c === "'" || c === '\u2032';
+  const isDQuote = (c) => c === '"' || c === '\u2033';
+  const isSep = (c) => c === ',' || c === ';' || c === '/' || c === ' ';
+
+  function skipSpace(s, p) { return isSpace(s[p]) ? p + 1 : p; }
+
+  // -?\d{1,3}\.\d{3,}  -> index after the number, or -1
+  function decimalNumber(s, p) {
+    if (s[p] === '-') p++;
+    const d0 = p;
+    while (isDigit(s[p]) && p - d0 < 4) p++;
+    const n = p - d0;
+    if (n < 1 || n > 3 || s[p] !== '.') return -1;
+    p++;
+    const f0 = p;
+    while (isDigit(s[p])) p++;
+    if (p - f0 < 3) return -1;
+    return p;
+  }
+
+  // \s*[°]?\s*[NSEW]?  (whitespace already collapsed to single spaces)
+  function trailingMarks(s, p) {
+    p = skipSpace(s, p);
+    if (s[p] === '\u00b0') p = skipSpace(s, p + 1);
+    if (isDir(s[p])) p++;
+    return p;
+  }
+
+  // Decimal pair starting at i -> end index, or -1
+  function decimalPair(s, i) {
+    let p = decimalNumber(s, i);
+    if (p < 0) return -1;
+    // Gap: \s*[°]?\s*[NSEW]?\s*[,;/ ]\s*
+    // A single collapsed space may be optional whitespace or the separator itself.
+    const afterDecor = (q) => {
+      // q is at the separator candidate
+      if (s[q] === ',' || s[q] === ';' || s[q] === '/') return skipSpace(s, q + 1);
+      if (s[q] === ' ') {
+        // space as separator; a following collapsed space cannot exist
+        return q + 1;
+      }
+      return -1;
+    };
+    const tryFrom = (q) => {
+      // optional direction then separator, allowing the direction to be skipped
+      // and a space before the separator.
+      const starts = [];
+      let a = q;
+      // no direction
+      starts.push(a);
+      let b = skipSpace(s, a);
+      if (isDir(s[b])) {
+        starts.push(b + 1);
+        starts.push(skipSpace(s, b + 1));
+      }
+      if (b !== a) starts.push(b);
+      for (const st of starts) {
+        const g = afterDecor(st);
+        if (g >= 0) {
+          const n = decimalNumber(s, g);
+          if (n >= 0) return n;
+        }
+        // separator after one space
+        if (s[st] === ' ') {
+          const g2 = afterDecor(st + 1) >= 0 && (s[st + 1] === ',' || s[st + 1] === ';' || s[st + 1] === '/') ? skipSpace(s, st + 2) : -1;
+          if (g2 >= 0) {
+            const n = decimalNumber(s, g2);
+            if (n >= 0) return n;
+          }
+        }
+      }
+      return -1;
+    };
+    let q = p;
+    let second = -1;
+    // optional degree
+    const candidates = [q];
+    let d = skipSpace(s, q);
+    if (s[d] === '\u00b0') {
+      candidates.push(d + 1);
+      candidates.push(skipSpace(s, d + 1));
+    }
+    if (d !== q) candidates.push(d);
+    for (const c of candidates) {
+      const n = tryFrom(c);
+      if (n >= 0) { second = n; break; }
+    }
+    if (second < 0) return -1;
+    p = second;
+    if (p < 0) return -1;
+    return trailingMarks(s, p);
+  }
+
+  // DMS starting at i -> end index, or -1
+  // \d{1,3}\s*°\s*\d{1,2}\s*['′]\s*(\d{1,2}(\.\d+)?\s*["″])?\s*[NSEW]
+  function dms(s, i) {
+    let p = i;
+    const d0 = p;
+    while (isDigit(s[p]) && p - d0 < 4) p++;
+    if (p === d0 || p - d0 > 3) return -1;
+    p = skipSpace(s, p);
+    if (s[p] !== '\u00b0') return -1;
+    p = skipSpace(s, p + 1);
+    const m0 = p;
+    while (isDigit(s[p]) && p - m0 < 3) p++;
+    if (p === m0 || p - m0 > 2) return -1;
+    p = skipSpace(s, p);
+    if (!isQuote(s[p])) return -1;
+    p = skipSpace(s, p + 1);
+    // optional seconds
+    let q = p;
+    const s0 = q;
+    while (isDigit(s[q]) && q - s0 < 3) q++;
+    if (q > s0 && q - s0 <= 2) {
+      if (s[q] === '.') {
+        let r = q + 1;
+        const r0 = r;
+        while (isDigit(s[r])) r++;
+        if (r > r0) q = r;
+      }
+      q = skipSpace(s, q);
+      if (isDQuote(s[q])) p = q + 1;
+    }
+    p = skipSpace(s, p);
+    if (!isDir(s[p])) return -1;
+    return p + 1;
+  }
+
+  // Collapse whitespace runs to one space, remembering where each char came from.
+  function collapseWhitespace(s) {
+    let out = '';
+    const start = [];
+    const end = [];
+    let i = 0;
+    while (i < s.length) {
+      if (isSpace(s[i])) {
+        let j = i + 1;
+        while (j < s.length && isSpace(s[j])) j++;
+        out += ' ';
+        start.push(i);
+        end.push(j);
+        i = j;
+      } else {
+        out += s[i];
+        start.push(i);
+        end.push(i + 1);
+        i++;
+      }
+    }
+    return { out, start, end };
+  }
+
+  function scrubCoordinates(input) {
+    const s = String(input || '');
+    const { out, start, end } = collapseWhitespace(s);
+    let result = '';
+    let copiedTo = 0; // original index copied so far
+    let k = 0;
+    while (k < out.length) {
+      let e = decimalPair(out, k);
+      if (e < 0) e = dms(out, k);
+      if (e > k) {
+        result += s.slice(copiedTo, start[k]) + REMOVED;
+        copiedTo = end[e - 1];
+        k = e;
+      } else {
+        k++;
+      }
+    }
+    return result + s.slice(copiedTo);
+  }
+
   function scrubCoords(value, max) {
-    return asText(value, max).replace(COORD_RE, '[coordinates removed]').replace(DMS_RE, '[coordinates removed]');
+    return scrubCoordinates(asText(value, max));
   }
 
   function safeConfidence(value) {
