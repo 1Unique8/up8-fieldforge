@@ -123,6 +123,21 @@
   photos.insertAdjacentElement('afterend', wrap);
 
   var running = false;
+  var requestSeq = 0;
+  var inflight = null;
+  var idleLabel = 'Auto-fill with Gemini';
+
+  function invalidateRequest() {
+    requestSeq += 1;
+    if (inflight) {
+      try { inflight.abort(); } catch (e) { /* ignore */ }
+      inflight = null;
+    }
+    running = false;
+    btn.disabled = false;
+    btn.textContent = idleLabel;
+    hidePanel();
+  }
 
   function setStatus(text, warn) {
     statusEl.textContent = text;
@@ -148,24 +163,24 @@
   }
 
   function onMediaChanged() {
-    hidePanel();
+    invalidateRequest();
     syncVideoOpt();
   }
 
   var videoField = $('videoField');
-  if (videoField) videoField.addEventListener('change', function () { setTimeout(syncVideoOpt, 0); });
+  if (videoField) videoField.addEventListener('change', function () { setTimeout(onMediaChanged, 0); });
   var recUse = $('recUse');
-  if (recUse) recUse.addEventListener('click', function () { setTimeout(syncVideoOpt, 0); });
+  if (recUse) recUse.addEventListener('click', function () { setTimeout(onMediaChanged, 0); });
   var previewVideo = $('previewVideo');
   if (previewVideo && window.MutationObserver) {
-    new MutationObserver(syncVideoOpt).observe(previewVideo, { attributes: true, attributeFilter: ['src', 'style'] });
+    new MutationObserver(function () { syncVideoOpt(); }).observe(previewVideo, { attributes: true, attributeFilter: ['src', 'style'] });
   }
   SIDES.forEach(function (cfg) {
     var input = $(cfg.input);
     if (input) input.addEventListener('change', onMediaChanged);
   });
   form.addEventListener('reset', function () {
-    hidePanel();
+    invalidateRequest();
     setTimeout(syncVideoOpt, 0);
     setStatus('Reads your Front/Back photos and suggests the description, hardness, SG and streak. You accept or edit each one. Photos are sent to Google Gemini only when you tap this. GPS is never sent.');
   });
@@ -291,12 +306,22 @@
         var d = $('description');
         var t = 'Material: ' + v + '.';
         if (d.value.indexOf(t) === 0) return;
-        d.value = d.value.trim() ? t + ' ' + d.value : t;
+        d.value = d.value.trim() ? t + ' ' + d.value.trim() : t;
         fire(d);
       },
       hint: 'There is no separate material box, so this goes at the start of the description.'
     },
-    { key: 'description', label: 'Visual description', multiline: true, target: 'description' },
+    {
+      key: 'description', label: 'Visual description', multiline: true, target: 'description',
+      apply: function (v) {
+        var d = $('description');
+        var prefix = '';
+        var m = /^Material:\s+.+?\.\s*/.exec(d.value || '');
+        if (m && v.indexOf('Material:') !== 0) prefix = m[0].replace(/\s*$/, ' ');
+        d.value = prefix + v;
+        fire(d);
+      }
+    },
     { key: 'size', label: 'Size L × W × H (inches)', target: 'size', hint: 'Only suggested when a ruler or coin is visible.' },
     { key: 'mohsVal', label: 'Mohs value', target: 'mohsVal', hint: 'Typical for this material, not measured. The Mohs checkbox stays as you left it.' },
     { key: 'sgVal', label: 'SG value', target: 'sgVal', hint: 'Typical for this material, not measured.' },
@@ -481,6 +506,7 @@
     running = true;
     btn.disabled = true;
     hidePanel();
+    var seq = ++requestSeq;
     var label = btn.textContent;
     btn.textContent = 'Asking Gemini…';
     try {
@@ -502,6 +528,7 @@
       // Notes come only from the description and test notes. GPS is never read.
       var notes = scrubCoords([$('testNotes') && $('testNotes').value, $('description') && $('description').value].filter(Boolean).join(' | '), 500);
       var ctrl = new AbortController();
+      inflight = ctrl;
       var timer = setTimeout(function () { ctrl.abort(); }, REQUEST_MS);
       var headers = { 'content-type': 'application/json' };
       if (APP_TOKEN && APP_TOKEN.indexOf('__') !== 0) headers['x-ff-token'] = APP_TOKEN;
@@ -516,8 +543,11 @@
         });
       } finally {
         clearTimeout(timer);
+        if (inflight === ctrl) inflight = null;
       }
+      if (seq !== requestSeq) return;
       var data = await resp.json().catch(function () { return {}; });
+      if (seq !== requestSeq) return;
       if (!resp.ok) {
         setStatus(safeServerError(data, resp.status), true);
         return;
@@ -529,11 +559,14 @@
       renderSuggestions(data);
       setStatus('Suggestions ready. Review each one below. These are guesses from photos, so check before you rely on them.');
     } catch (err) {
+      if (seq !== requestSeq) return;
       setStatus(err && err.name === 'AbortError' ? 'Gemini took too long. Try again.' : 'Could not reach the auto-fill service. Check your connection and try again.', true);
     } finally {
-      running = false;
-      btn.disabled = false;
-      btn.textContent = label;
+      if (seq === requestSeq) {
+        running = false;
+        btn.disabled = false;
+        btn.textContent = label;
+      }
     }
   });
 
