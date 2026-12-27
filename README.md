@@ -10,7 +10,7 @@ Single-file progressive web app for field specimen intake, dual-station photogra
 - Diagnostic protocol: Mohs (with value), SG (with value), streak (with color), acid, UV, magnet, candling, soundness + notes
 - Master specimen ledger with front + back photos, optional video player, weights, dimensions, tests, appraisals, IndexedDB specimen records (migrated from localStorage v3/v2) + IndexedDB photo/video blobs. Each specimen can be edited or deleted on its own; JSON export can be imported with merge or replace
 - AI assistant / copilot (rules-based, extensible to external model): suggests possible ID, rough value range, disposition (throw it back / educational / jewelry-lapidary / crush-process), plus SG formula and kerf reminders
-- Export: JSON download and restore, Google Sheets webhook (Apps Script) with unsynced-only send by default, printable specimen drawer labels
+- Export: JSON download and restore, Google Sheets webhook (Apps Script) with unsynced-only send by default, Videos to Google Drive, printable specimen drawer labels
 - Branding and direct links to uniqueperspective8.com and the education hub
 - Mobile-first, offline-capable for Okanagan field use
 
@@ -39,14 +39,17 @@ JSON export writes `up8-fieldforge-specimens.json` (an array of specimen metadat
 - Records get `bgFront` / `bgBack` (`white`, `transparent` or empty). Exports append `bgRemovedFront` / `bgRemovedBack` (`white` / `transparent` / `no`) at the end, so existing Sheet columns don't shift. The Drive bundle is still `bundle/1` with `photos.rough` / `photos.slab`; a transparent cut-out arrives as a PNG data URL.
 
 ### Specimen video notes
-- Capture or upload via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
+- Record in-app or pick a file via Station A (`accept="video/*"`, max duration 30s; warn if file > 50 MB).
 - Blob stored in IndexedDB (`up8_fieldforge_videos`) under the specimen `id`; ledger plays it locally and can show an optional external `videoUrl`.
+- **Record clip** button (Station A) films up to 30 s from the rear camera inside the app, re-encoded at about 2.5 Mbps (~10 MB per 30 s) so it uploads quickly. The file picker / camera app still works for longer or higher-quality clips.
+- **Videos to Google Drive** (Export tab): clips upload in the background to `01_Intake_Media › UP8 Specimen Photos + Vids › <Rock ID>` through a small Apps Script web app that runs as the user (no Google credential lives in the page). Chunked (2 MiB), resumable, retried, queued while offline, 150 MB cap per clip. Upload state (`videoDrive`, `videoDriveId`, `videoUploadStatus`) is stored on the specimen record in the IndexedDB ledger. Deleting a specimen cancels any queued upload for it. One-time setup: [`apps-script/README.md`](apps-script/README.md).
+- Exports append `videoDriveId` and `videoUploadStatus` at the end; `videoUrl` holds the Drive link once uploaded. Add two header cells to the right of `sheetsSentAt` in the Sheet if you want these columns labelled.
 - Specimen ledger: IndexedDB database `up8_fieldforge_ledger`, object store `specimens`. On startup, any leftover `up8_fieldforge_specimens_v3` / `..._v2` records in `localStorage` are copied into IndexedDB once, then the old keys are removed. If IndexedDB is unavailable, the app keeps using `localStorage`.
 
 ### Dimensions in inches
 - The Station A **Size L × W × H** field is in **inches**. New specimens are saved with `sizeUnit: "in"`. If the typed size names another unit (`cm`, `mm`), that unit is recorded instead.
 - Specimens saved before this change were entered under a "(cm)" label and have no `sizeUnit`. They are **not rewritten**. The Ledger and printed labels show them converted to inches with the original next to it, for example `2.05 × 1.5 × 0.83 in (saved as 5.2 × 3.8 × 2.1 cm)`. A unit written in the saved text (`mm`, `cm`, `in`) is honoured.
-- Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. `sheetsSentAt` is appended after the background-removal columns. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
+- Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. `sheetsSentAt` is appended after the background-removal columns, then `videoDriveId` and `videoUploadStatus`. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
 - Station B workshop placeholders and the assistant's kerf reminder use inches. In exports, workshop text is converted only where a quantity names `mm` or `cm`.
 
 ## Integration with uniqueperspective8.com
