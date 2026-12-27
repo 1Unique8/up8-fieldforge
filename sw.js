@@ -6,13 +6,14 @@ if (workbox) {
   console.log('Workbox loaded');
 
   workbox.precaching.precacheAndRoute([
-    { url: '/', revision: '17' },
-    { url: '/index.html', revision: '17' },
-    { url: '/manifest.json', revision: '17' },
-    { url: '/favicon.ico', revision: '17' },
-    { url: '/assets/icon-192.png', revision: '17' },
-    { url: '/assets/icon-512.png', revision: '17' },
-    { url: '/assets/apple-touch-icon.png', revision: '17' }
+    { url: '/', revision: '18' },
+    { url: '/index.html', revision: '18' },
+    { url: '/autofill.js', revision: '18' },
+    { url: '/manifest.json', revision: '18' },
+    { url: '/favicon.ico', revision: '18' },
+    { url: '/assets/icon-192.png', revision: '18' },
+    { url: '/assets/icon-512.png', revision: '18' },
+    { url: '/assets/apple-touch-icon.png', revision: '18' }
   ]);
 
   // Background-removal engine (ONNX Runtime Web + the U2-Net-P model, ~15 MB).

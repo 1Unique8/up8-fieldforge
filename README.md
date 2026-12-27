@@ -52,6 +52,17 @@ JSON export writes `up8-fieldforge-specimens.json` (an array of specimen metadat
 - Exports (JSON, Sheets webhook, Drive bundle) keep the `size` column exactly as saved and append `sizeUnit`, `sizeInches`, `cabNotesInches` and `metrologyInches` at the end, so existing Sheet column positions don't shift. `sheetsSentAt` is appended after the background-removal columns, then `videoDriveId` and `videoUploadStatus`. The Drive bundle stays `schema: up8-fieldforge-bundle/1`.
 - Station B workshop placeholders and the assistant's kerf reminder use inches. In exports, workshop text is converted only where a quantity names `mm` or `cm`.
 
+### Auto-fill with Gemini (Station A)
+- **Auto-fill with Gemini** sits under the Front/Back photos. It sends the photos (resized to 1024 px, plus up to 3 small frames from the optional video) to a small Vercel function, `server/`, which holds the Gemini key. The key never reaches the app.
+- Gemini's answer appears as **suggestions** with a confidence tag and a one-line reason. Nothing changes in the form until you press **Accept** (or **Accept all high/medium confidence**). Each value can be edited first, and **Dismiss** skips it. Nothing is saved until you press **Save Specimen**. Saving still writes the specimen to the IndexedDB ledger as usual.
+- Suggested: material (added to the start of the description), description, size (only if a ruler or coin is visible), Mohs, SG and streak **reference values for the material (not measurements; the test checkboxes are left alone)**, a locality guess (usually none), and quick confirm-tests. Disposition and alternative IDs are shown for information only.
+- Video frames come from the Station A clip whether it was picked as a file or recorded in-app (**Record clip**). GPS / location is never sent.
+- Needs a connection; offline it says so and the rest of the app works as before.
+- Client code: `autofill.js` (one `<script>` tag in `index.html`). Server: `server/api/autofill.js` and `server/api/health.js`, deployed as Vercel project `up8-fieldforge-ai`. Env vars: `GEMINI_API_KEY` (sensitive), `FF_APP_TOKEN` (must match the token in `autofill.js`; the function refuses requests if this is unset), optional `GEMINI_MODEL`, `GEMINI_THINKING`, `FF_EXTRA_ORIGINS`.
+- Model: `gemini-3-flash-preview`, falling back to `gemini-3.1-flash-lite`. About $0.003 per specimen.
+- Protection: Origin allow-list, shared app token (not secret) compared in constant time, per-IP and daily rate limits, JPEG/PNG magic-byte checks, size caps, request timeouts, and generic error replies. Set a monthly spend cap on the Gemini key in Google AI Studio.
+- After merging a change under `server/`, redeploy the existing `up8-fieldforge-ai` Vercel project so production picks up the hardened function. The static FieldForge app on GitHub Pages does not host `/api/autofill`.
+
 ## Integration with uniqueperspective8.com
 - Header and footer link back to the main site and education hub.
 - Specimens can later feed educational pages, "Know the cut" cabinet, or shop provenance stories.

@@ -20,6 +20,14 @@ jobs:
       - name: Check service worker syntax
         run: node --check sw.js
 
+      - name: Check auto-fill client syntax
+        run: node --check autofill.js
+
+      - name: Check auto-fill server syntax
+        run: |
+          node --check server/api/autofill.js
+          node --check server/api/health.js
+
       - name: Check inline script syntax in index.html
         run: |
           set -euo pipefail
