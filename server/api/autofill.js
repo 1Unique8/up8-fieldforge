@@ -197,10 +197,20 @@ You get a FRONT photo, a BACK photo, and sometimes a few frames from a short rot
 - disposition: one of Throw it back / Educational specimen / Jewelry / lapidary / Crush / process, judged on lapidary potential (solid, colourful, fracture-free) vs common rock.
 - Use Canadian spelling (colour). Keep reasoning to one short sentence per field.`;
 
-const COORD_RE = /-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?\s*[,;/ ]\s*-?\d{1,3}\.\d{3,}\s*[°]?\s*[NSEW]?/gi;
-const DMS_RE = /\d{1,3}\s*°\s*\d{1,2}\s*['′]\s*(\d{1,2}(\.\d+)?\s*["″])?\s*[NSEW]/gi;
-function scrub(s) {
-  return String(s || '').replace(COORD_RE, '[coordinates removed]').replace(DMS_RE, '[coordinates removed]').slice(0, 600);
+// Linear-time coordinate scrubber (security review: coordinate scrubber CPU exhaustion).
+// The previous patterns used overlapping whitespace repetitions (\s* beside a separator
+// class that includes a space), which backtrack polynomially on a partial coordinate
+// followed by a long whitespace run. These allow at most one space at each gap, and
+// scrub() bounds the text and collapses whitespace before matching.
+const COORD_RE = /-?\d{1,3}\.\d{3,}(?: ?°)?(?: ?[NSEW])?(?: ?[,;/] ?| )-?\d{1,3}\.\d{3,}(?: ?°)?(?: ?[NSEW])?/gi;
+const DMS_RE = /\d{1,3} ?° ?\d{1,2} ?['′](?: ?\d{1,2}(?:\.\d+)? ?["″])? ?[NSEW]/gi;
+
+function scrub(s, maxLen = 600) {
+  const bounded = String(s ?? '').slice(0, maxLen * 2).replace(/\s+/g, ' ');
+  return bounded
+    .replace(COORD_RE, '[coordinates removed]')
+    .replace(DMS_RE, '[coordinates removed]')
+    .slice(0, maxLen);
 }
 function normField(f, allowed) {
   const out = {
@@ -223,8 +233,8 @@ function normalize(raw) {
     streakVal: normField(r.streakVal),
     locality: normField(r.locality, LOCALITY_CODES),
     disposition: normField(r.disposition, DISPOSITIONS),
-    suggestedTests: (Array.isArray(r.suggestedTests) ? r.suggestedTests : []).slice(0, 5).map(scrub).filter(Boolean),
-    alternatives: (Array.isArray(r.alternatives) ? r.alternatives : []).slice(0, 3).map(scrub).filter(Boolean),
+    suggestedTests: (Array.isArray(r.suggestedTests) ? r.suggestedTests : []).slice(0, 5).map(item => scrub(item)).filter(Boolean),
+    alternatives: (Array.isArray(r.alternatives) ? r.alternatives : []).slice(0, 3).map(item => scrub(item)).filter(Boolean),
     imageQuality: scrub(r.imageQuality).slice(0, 300)
   };
   out.locality.confidence = 'low';
@@ -357,7 +367,7 @@ export default async function handler(req, res) {
     }
     if (!sawPhoto) return json(res, 400, { error: 'Add a front or back photo first.' });
 
-    const notes = typeof body.notes === 'string' || body.notes == null ? scrub(body.notes).slice(0, 500) : '';
+    const notes = typeof body.notes === 'string' ? scrub(body.notes, 500) : '';
     parts.push({ text: notes ? `Collector's own notes so far (may help, may be incomplete): ${notes}\nReturn the JSON now.` : 'Return the JSON now.' });
 
     const model = safeModelName(process.env.GEMINI_MODEL, DEFAULT_MODEL);
